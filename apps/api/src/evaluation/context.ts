@@ -24,6 +24,7 @@ export function evaluationModelWhere(model: string) {
       "Document",
       "TaskSubmission",
       "TaskSubmissionAttempt",
+      "RevisionResponse",
       "ReviewerAssignment",
       "AdviserRequest",
       "Consultation",
@@ -36,6 +37,8 @@ export function evaluationModelWhere(model: string) {
     return { researchId: project.id };
   if (model === "DocumentVersion")
     return { document: { researchId: project.id } };
+  if (model === "RevisionResponseEvent")
+    return { response: { researchId: project.id } };
   if (model === "ConsultationRecord")
     return { consultation: { researchId: project.id } };
   return null;

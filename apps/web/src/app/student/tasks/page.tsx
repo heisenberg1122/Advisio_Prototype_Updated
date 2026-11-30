@@ -15,6 +15,7 @@ import { resolveStudentWorkflow } from "@/lib/student-workflow-context";
 import { requirementFingerprint, useTaskNoteDraft } from "@/components/offline/use-task-note-draft";
 import { useOfflineReadOnly } from "@/components/offline/use-offline";
 import { taskDraftKey } from "@/lib/offline/snapshot";
+import { RevisionChecklist } from "@/components/documents/RevisionChecklist";
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1988,6 +1989,7 @@ export function MilestoneDetailsWorkspace({
           )}
           <AdviserTaskReview required={needsAdviserApproval(task)} submission={task.submission} />
           <FacultyFeedback submission={task.submission} />
+          {project?.id && task.submission && <RevisionChecklist projectId={project.id} taskId={task.id} />}
           {task.submission?.documentVersionId && (
             <SubmissionGradePanel
               key={`${task.submission.id}:${task.submission.documentVersionId}`}

@@ -1,0 +1,221 @@
+.revision-checklist {
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 1rem;
+  line-height: 1.6;
+  min-width: 0;
+}
+.revision-checklist h2 {
+  font-size: 1.125rem;
+  font-weight: 750;
+}
+.revision-checklist h3,
+.revision-checklist h4,
+.revision-form legend {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.revision-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.revision-heading p,
+.revision-meta,
+.revision-explanation {
+  color: var(--color-text-secondary);
+}
+.revision-explanation {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+.revision-summary {
+  margin: 1rem 0;
+  font-weight: 650;
+}
+.revision-items {
+  display: grid;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+}
+.revision-item {
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  min-width: 0;
+}
+.revision-status {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-subtle);
+  border-radius: 2rem;
+  padding: 0.15rem 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.revision-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 0.5rem;
+}
+.revision-meta {
+  font-size: 0.875rem;
+}
+.revision-response,
+.revision-form {
+  margin-top: 1rem;
+  border-top: 1px solid var(--color-border);
+  padding-top: 1rem;
+}
+.revision-form fieldset {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.revision-form label {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 650;
+  margin-top: 0.5rem;
+}
+.revision-form :is(textarea, input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+}
+.revision-form textarea {
+  resize: vertical;
+}
+.revision-checklist button {
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  min-height: 2.5rem;
+}
+.revision-checklist button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.revision-checklist button:not(:disabled):hover {
+  background: var(--color-surface-subtle);
+}
+.revision-checklist
+  :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--college-focus-ring, var(--color-primary));
+  outline-offset: 2px;
+}
+.revision-checklist .revision-primary {
+  color: var(--college-on-primary, white);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.dark .revision-checklist .revision-primary {
+  color: var(--college-on-primary-dark, #082f49);
+}
+.revision-checklist .revision-primary:not(:disabled):hover {
+  background: var(--color-primary-dark, var(--color-primary));
+}
+.revision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.revision-form .revision-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-weight: 500;
+}
+.revision-confirm input {
+  margin-top: 0.4rem;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.revision-notice {
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface-subtle);
+  margin-top: 0.75rem;
+}
+.revision-checklist [role="alert"] {
+  color: var(--color-danger, #b91c1c);
+  margin-top: 0.5rem;
+}
+.revision-history {
+  padding-left: 1.25rem;
+}
+.revision-history li {
+  margin-top: 0.75rem;
+}
+.revision-preview {
+  height: 32rem;
+  max-height: 75vh;
+  overflow: hidden;
+  margin-top: 0.75rem;
+}
+.revision-preview > section {
+  height: 100%;
+}
+.revision-checklist details {
+  margin-top: 0.75rem;
+}
+.revision-checklist summary {
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.revision-checklist .revision-accepted {
+  margin-top: 0;
+}
+.revision-checklist .revision-accepted-summary {
+  display: grid;
+  grid-template-columns: 1.125rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem 0.65rem;
+  list-style: none;
+}
+.revision-accepted-summary::-webkit-details-marker {
+  display: none;
+}
+.revision-disclosure {
+  margin-top: 0.3rem;
+}
+.revision-accepted[open] > summary .revision-disclosure {
+  transform: rotate(90deg);
+}
+.revision-accepted-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 650;
+}
+.revision-accepted[open] .revision-accepted-title {
+  display: block;
+}
+.revision-accepted-meta {
+  grid-column: 2 / -1;
+  font-weight: 400;
+}
+.revision-reviewed-version {
+  margin-top: 0.75rem;
+}

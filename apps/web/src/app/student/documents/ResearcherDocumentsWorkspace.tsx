@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { OfflineFileButton } from "@/components/offline/OfflineFileButton";
+import { RevisionChecklist } from "@/components/documents/RevisionChecklist";
 import { useOfflineReadOnly } from "@/components/offline/use-offline";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -1022,6 +1023,7 @@ export function ResearcherDocumentsWorkspace({
                 className="space-y-3 p-4 sm:p-5"
               >
                 <h2 className="sr-only">Document feedback</h2>
+                {projectId && detailTab === "file-feedback" && <RevisionChecklist projectId={projectId} documentId={selectedDocument.id} />}
                 {feedback.length ? (
                   <>
                     <p className="text-sm text-[var(--color-text-secondary)]">

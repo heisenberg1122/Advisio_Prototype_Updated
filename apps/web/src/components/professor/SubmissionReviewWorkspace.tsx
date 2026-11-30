@@ -14,6 +14,7 @@ import {
 } from "./SubmissionDocumentPreview";
 import { SubmissionComments } from "@/components/documents/SubmissionComments";
 import { SubmissionGradePanel } from "@/components/documents/SubmissionGradePanel";
+import { RevisionChecklist } from "@/components/documents/RevisionChecklist";
 import { SubmissionHighlightProvider } from "@/components/documents/SubmissionHighlightContext";
 import { AdviserTaskReview } from "@/components/workflow/AdviserTaskReview";
 import "./submission-review-workspace.css";
@@ -236,6 +237,7 @@ export function SubmissionReviewWorkspace({
             <div className="review-panel-section">
               {viewedVersionId && <SubmissionGradePanel key={viewedVersionId} submissionId={submission.id} versionId={viewedVersionId} />}
             </div>
+            {submission.researchId && <div className="review-panel-section"><RevisionChecklist projectId={submission.researchId} documentId={submission.documentId} /></div>}
             <div className="review-panel-section">
               {!currentVersion && (
                 <p

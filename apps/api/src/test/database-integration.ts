@@ -229,6 +229,7 @@ export async function cleanupIntegrationFixture(
       });
     }
     if (projectIds.length) {
+      await tx.revisionResponse.deleteMany({ where: { researchId: { in: projectIds } } });
       await tx.researchProject.updateMany({
         where: { id: { in: projectIds } },
         data: { workflowInstanceId: null },

@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { SubmissionDocumentPreview } from "@/components/professor/SubmissionDocumentPreview";
 import { SubmissionComments } from "./SubmissionComments";
+import { RevisionChecklist } from "./RevisionChecklist";
 import { SubmissionGradePanel } from "./SubmissionGradePanel";
 import { SubmissionHighlightProvider } from "./SubmissionHighlightContext";
 import "@/components/professor/submission-review-workspace.css";
@@ -1142,6 +1143,7 @@ export function ManuscriptReviewWorkspace({
               )}
             </div>
             <div className="min-h-0 min-w-0 space-y-5 overflow-x-hidden lg:overflow-y-auto lg:pr-2">
+              {selected && <RevisionChecklist projectId={selected.research.id} documentId={selected.document.id} />}
               {selected?.documentVersion.taskSubmissionAttempts?.[0]
                 ?.taskSubmissionId && (
                 <SubmissionGradePanel

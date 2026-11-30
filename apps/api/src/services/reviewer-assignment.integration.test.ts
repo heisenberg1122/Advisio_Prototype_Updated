@@ -3,6 +3,7 @@ import type { AuthenticatedUser } from "../middleware/auth.js";
 import { ManuscriptLifecycleStatus, prisma } from "../lib/prisma.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { documentAccessService } from "./document-access.service.js";
+import { listRevisions, respondToRevision, decideRevision } from "./revision-response.service.js";
 import { googleDriveService } from "./google-drive.service.js";
 import { manuscriptLifecycleService } from "./manuscript-lifecycle.service.js";
 import {
@@ -705,5 +706,41 @@ databaseDescribe("Phase 4 formal manuscript review workflow", () => {
         where: { assignment: { documentVersionId: second.version.id } },
       }),
     ).toBeGreaterThanOrEqual(7);
+  });
+
+  it("tracks released revision responses, faculty confirmation and concurrent edits without rewriting approvals", async () => {
+    const before = await prisma.document.findUniqueOrThrow({ where: { id: documentId } });
+    const versions = await prisma.documentVersion.findMany({ where: { documentId }, orderBy: { versionNumber: "asc" } });
+    await prisma.review.create({ data: { documentId, documentVersionId: versions[1].id,
+      reviewerId: panelist.id, reviewType: "PANEL", status: "DRAFT", overallComment: "PRIVATE DRAFT MUST NOT APPEAR" } });
+    const checklist = await listRevisions(projectId, student, { taskId });
+    expect(checklist.items.every(item => !item.text.includes("PRIVATE DRAFT"))).toBe(true);
+    const item = checklist.items.find(entry => entry.key.startsWith("review:"))!;
+    expect(item).toBeDefined();
+    expect(item.eligibleVersions.map(v => v.id)).toContain(versions[1].id);
+    const input = { sourceKey: item.key, sourceFingerprint: item.fingerprint, expectedRevision: 0,
+      responseText: "Rewrote the methodology and sampling discussion.", pageReference: "Pages 12–14", versionId: versions[1].id };
+    await expect(respondToRevision(projectId, student, { ...input, versionId: versions[0].id })).rejects.toMatchObject({ statusCode: 400 });
+    const response = await respondToRevision(projectId, student, input);
+    const decision = { sourceKey: item.key, sourceFingerprint: item.fingerprint, expectedRevision: response.revision,
+      status: "ACCEPTED", reviewerNote: "Verified the revised methodology." };
+    await expect(decideRevision(projectId, student, decision)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(decideRevision(projectId, professor, decision)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(listRevisions(projectId, outsider)).rejects.toMatchObject({ statusCode: 403 });
+    const returned = await decideRevision(projectId, adviser, { ...decision, status: "NEEDS_CHANGES", reviewerNote: "Add the exact sample size." });
+    const updated = await respondToRevision(projectId, student, { ...input, expectedRevision: returned.revision, responseText: "Added the sample size and rationale." });
+    await decideRevision(projectId, adviser, { ...decision, expectedRevision: updated.revision });
+    const result = await listRevisions(projectId, student, { documentId });
+    expect(result.summary.accepted).toBe(1);
+    expect(result.items.find(entry => entry.key === item.key)?.response?.events.map(e => e.action))
+      .toEqual(["RESPONDED", "NEEDS_CHANGES", "RESPONDED", "ACCEPTED"]);
+    await expect(respondToRevision(projectId, student, { ...input, expectedRevision: updated.revision + 1 })).rejects.toMatchObject({ statusCode: 409 });
+    const comment = result.items.find(entry => entry.key.startsWith("comment:"))!;
+    const concurrent = await Promise.allSettled([0, 1].map(n => respondToRevision(projectId, student, {
+      ...input, sourceKey: comment.key, sourceFingerprint: comment.fingerprint, responseText: `Clarified participant criteria ${n}.`,
+    })));
+    expect(concurrent.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(concurrent.filter(r => r.status === "rejected")).toHaveLength(1);
+    expect(await prisma.document.findUniqueOrThrow({ where: { id: documentId } })).toEqual(before);
   });
 });

@@ -573,6 +573,9 @@ model User {
   createdWorkspaces         ResearchWorkspace[]        @relation("WorkspaceCreator")
   ownedResearch             ResearchProject[]          @relation("ProjectCreator")
   reviews                   Review[]
+  revisionResponsesSubmitted RevisionResponse[] @relation("RevisionResponseSubmitter")
+  revisionResponsesReviewed RevisionResponse[] @relation("RevisionResponseReviewer")
+  revisionResponseEvents RevisionResponseEvent[]
   reviewerAssignments       ReviewerAssignment[]       @relation("AssignedReviewer")
   reviewerAssignmentsMade   ReviewerAssignment[]       @relation("ReviewerAssignmentAssigner")
   reviewerAssignmentEvents  ReviewerAssignmentEvent[]  @relation("ReviewerAssignmentEventActor")
@@ -860,6 +863,7 @@ model ResearchProject {
   certificates           Certificate[]
   adviserRequests        AdviserRequest[]
   taskSubmissions        TaskSubmission[]
+  revisionResponses      RevisionResponse[]
   taskSubmissionAttempts TaskSubmissionAttempt[]
   defenseSessions        DefenseSession[]
   defenseEligibilities   DefenseEligibility[]
@@ -1491,6 +1495,7 @@ model DocumentVersion {
 
   document                      Document                 @relation(fields: [documentId], references: [id], onDelete: Cascade)
   reviews                       Review[]
+  revisionResponses             RevisionResponse[]
   comments                      ReviewComment[]
   submissionComments            TaskSubmissionComment[]
   submissionGrades              TaskSubmissionGrade[]
@@ -1897,6 +1902,49 @@ model ReviewComment {
 
   @@index([reviewId])
   @@map("review_comments")
+}
+
+// Responses supplement released feedback; they never change academic decisions.
+model RevisionResponse {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  researchId        String   @map("research_id") @db.Uuid
+  sourceKey         String   @map("source_key") @db.VarChar(160)
+  sourceFingerprint String   @map("source_fingerprint") @db.VarChar(64)
+  sourceText        String   @map("source_text") @db.Text
+  responseText      String   @map("response_text") @db.VarChar(2000)
+  pageReference     String   @map("page_reference") @db.VarChar(120)
+  versionId         String   @map("version_id") @db.Uuid
+  status            String   @default("READY_FOR_REVIEW") @db.VarChar(30)
+  revision          Int      @default(1)
+  submittedById     String   @map("submitted_by_id") @db.Uuid
+  reviewedById      String?  @map("reviewed_by_id") @db.Uuid
+  reviewerNote      String?  @map("reviewer_note") @db.VarChar(2000)
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  research    ResearchProject @relation(fields: [researchId], references: [id], onDelete: Cascade)
+  version     DocumentVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  submittedBy User @relation("RevisionResponseSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewedBy  User? @relation("RevisionResponseReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  events      RevisionResponseEvent[]
+
+  @@unique([researchId, sourceKey])
+  @@index([versionId])
+  @@map("revision_responses")
+}
+
+model RevisionResponseEvent {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  responseId String   @map("response_id") @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String   @db.VarChar(30)
+  snapshot   Json
+  createdAt  DateTime @default(now()) @map("created_at")
+  response RevisionResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([responseId, createdAt])
+  @@map("revision_response_events")
 }
 
 // ─────────────────────────────────────────────────────────────

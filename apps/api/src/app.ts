@@ -39,6 +39,7 @@ import defensePacketRoutes from "./routes/defense-packet.routes";
 import pdfEvaluationRoutes from "./routes/pdf-evaluation.routes";
 import manuscriptAnnotationRoutes from "./routes/manuscript-annotation.routes";
 import reviewerAssignmentRoutes from "./routes/reviewer-assignment.routes";
+import revisionResponseRoutes from "./routes/revision-response.routes";
 import officialCopyRoutes from "./routes/official-copy.routes";
 import facultyProfileRoutes from "./routes/faculty-profile.routes";
 import { errorHandler } from "./middleware/errorHandler";
@@ -120,6 +121,7 @@ app.use("/api", defensePacketRoutes);
 app.use("/api", pdfEvaluationRoutes);
 app.use("/api", manuscriptAnnotationRoutes);
 app.use("/api", reviewerAssignmentRoutes);
+app.use("/api", revisionResponseRoutes);
 app.use("/api", officialCopyRoutes);
 app.use("/api/faculty-profiles", facultyProfileRoutes);
 

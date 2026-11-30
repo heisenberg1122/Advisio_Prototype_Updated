@@ -33,7 +33,7 @@ export function offlineResponsePath(url: string, base: string): string | null {
         "/api/defense-management",
         "/api/adviser-requests",
       ].includes(path) ||
-      /^\/api\/research\/[^/]+\/(documents|manuscript-workflow|official-copies|defense-result|join-requests)$/.test(
+      /^\/api\/research\/[^/]+\/(documents|manuscript-workflow|official-copies|defense-result|join-requests|revisions)$/.test(
         path,
       ) ||
       /^\/api\/workflows\/[^/]+\/resources$/.test(path) ||

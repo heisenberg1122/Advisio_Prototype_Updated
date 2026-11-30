@@ -39,6 +39,9 @@ beforeEach(() => {
 
 describe("researcher response cache boundaries", () => {
   it("allows only known researcher reads and canonicalizes query parameters", () => {
+    expect(offlineResponsePath("/api/research/project-1/revisions?taskId=task-1", "https://api.example.test")).toBe("/api/research/project-1/revisions?taskId=task-1");
+    expect(offlineResponsePath("/api/research/project-1/revisions/responses", "https://api.example.test")).toBeNull();
+    expect(offlineResponsePath("/api/research/project-1/revisions/decisions", "https://api.example.test")).toBeNull();
     expect(
       offlineResponsePath(
         "/api/research/project-1/documents",
