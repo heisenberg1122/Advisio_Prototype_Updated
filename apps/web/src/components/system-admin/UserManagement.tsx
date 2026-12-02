@@ -327,7 +327,7 @@ export function UserManagement({
     setWorking(true);
     setFeedback(null);
     try {
-      const { user: updated } = await apiClient.patch<{ user: Pick<User, "college" | "program"> }>(`/api/users/${dialog.user.id}/college`, {
+      const { user: updated, requiresSignIn } = await apiClient.patch<{ user: Pick<User, "college" | "program">; requiresSignIn?: boolean }>(`/api/users/${dialog.user.id}/college`, {
         collegeId: selectedCollegeId || null,
         programId: selectedProgramId || null,
         reason: collegeReason,
@@ -340,7 +340,7 @@ export function UserManagement({
       setDialog(null);
       setFeedback({
         tone: "success",
-        message: `Academic assignment saved for ${dialog.user.universityId}. ${updated.college?.name || "No college assigned"} · ${updated.program?.name || "No program assigned"}.`,
+        message: `Academic assignment saved for ${dialog.user.universityId}. ${updated.college?.name || "No college assigned"} · ${updated.program?.name || "No program assigned"}.${requiresSignIn ? " The faculty member must sign in again to use the updated college access and branding." : ""}`,
       });
     } catch (error) {
       setFeedback({

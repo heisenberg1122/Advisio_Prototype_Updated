@@ -10,6 +10,7 @@ import { getCollegeScope } from "../lib/college-scope.js";
 import { requestPasswordRecovery } from "../services/password-recovery.service.js";
 import { recoveryRateLimit } from "../middleware/recovery-rate-limit.js";
 import { collegeUserWhere, isCollegeRole } from "../lib/college-authorization.js";
+import { syncFacultyCollegeAssignment } from "../services/faculty-college-assignment.js";
 
 const router = Router();
 const CAPACITY_MANAGER_ROLES = new Set(["DEAN", "SYSTEM_ADMIN"]);
@@ -447,6 +448,8 @@ router.patch(
           universityId: true,
           collegeId: true,
           programId: true,
+          roles: { select: { role: { select: { name: true } } } },
+          collegeMemberships: { select: { collegeId: true, roleNames: true } },
           memberships: { where: { leftAt: null }, select: { research: { select: { collegeId: true, title: true } } } },
         },
       });
@@ -470,9 +473,16 @@ router.patch(
         const nextProgramId = programId === undefined
           ? target.collegeId === collegeId ? target.programId : null
           : programId;
+        const membershipChanged = await syncFacultyCollegeAssignment(tx, target, collegeId, req.user!.id);
+        const facultyAssignmentChanged = target.roles.some(({ role }) => isCollegeRole(role.name)) &&
+          (membershipChanged || target.collegeId !== collegeId || target.programId !== nextProgramId);
         const user = await tx.user.update({
           where: { id },
-          data: { collegeId, programId: nextProgramId },
+          data: {
+            collegeId, programId: nextProgramId,
+            // Revoke stale active-college tokens; the next sign-in uses the new assignment.
+            ...(facultyAssignmentChanged ? { sessionVersion: { increment: 1 } } : {}),
+          },
           select: {
             id: true,
             universityId: true,
@@ -492,12 +502,12 @@ router.patch(
             userAgent: req.get("user-agent") || null,
           },
         });
-        return user;
+        return { user, requiresSignIn: facultyAssignmentChanged };
       });
 
-      res.json({ message: "Academic assignment saved.", user: updated });
+      res.json({ message: "Academic assignment saved.", ...updated });
     } catch (error: any) {
-      res.status(500).json({ error: error.message || "Failed to update academic assignment" });
+      res.status(error.statusCode || 500).json({ error: error.message || "Failed to update academic assignment" });
     }
   },
 );

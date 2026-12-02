@@ -73,7 +73,7 @@ export function AdviserProfileModal({
   const academicTitle = profile?.academicTitle?.trim() || adviser.facultyProfile?.academicTitle || "";
   const facultyDesignation = profile?.facultyDesignation?.trim() || adviser.facultyProfile?.facultyDesignation || "Faculty Research Adviser";
   const department = profile?.department?.trim() || adviser.facultyProfile?.department || adviser.college || "Academic Department";
-  const collegeName = publicData?.college || adviser.college || "College of Computing";
+  const collegeName = publicData?.college || adviser.college || "College not assigned";
   const fullName = publicData?.name || adviser.name || "Faculty Adviser";
   const email = publicData?.email || adviser.email || "";
 

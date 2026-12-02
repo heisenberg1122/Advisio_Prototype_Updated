@@ -50,8 +50,8 @@ export function AdviserFacultyProfileView() {
 
   const academicTitle = profile?.academicTitle?.trim() || "";
   const facultyDesignation = profile?.facultyDesignation?.trim() || "Faculty Research Adviser";
-  const department = profile?.department?.trim() || profileUser?.program?.name || "Department of Information Technology";
-  const collegeName = profileUser?.college?.name || "College of Computing";
+  const department = profile?.department?.trim() || profileUser?.program?.name || "";
+  const collegeName = profileUser?.college?.name || "College not assigned";
 
   const educations = Array.isArray(profile?.educations) ? profile!.educations : [];
   const experiences = Array.isArray(profile?.experiences) ? profile!.experiences : [];

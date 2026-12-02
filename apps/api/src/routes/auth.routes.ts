@@ -833,6 +833,7 @@ router.get("/me", requireProfileAuth, (req: Request, res: Response) => {
 
     const user: AuthenticatedProfile = res.locals.authenticatedProfile;
 
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       user: {
         id: user.id,
