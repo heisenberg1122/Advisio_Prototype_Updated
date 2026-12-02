@@ -7,6 +7,8 @@ export interface AdviserRequestHistoryItem {
   createdAt: string | Date;
   respondedAt?: string | Date | null;
   responseNote?: string | null;
+  assignmentEndedAt?: string | Date | null;
+  assignmentEndReason?: string | null;
   adviser?: {
     id: string;
     firstName?: string | null;
@@ -135,7 +137,11 @@ export function AdviserRequestHistory({
                       View Profile
                     </button>
                   )}
-                  {getOutcomeTag(item.status)}
+                  {item.assignmentEndedAt ? (
+                    <Tag variant="neutral">Assignment ended</Tag>
+                  ) : (
+                    getOutcomeTag(item.status)
+                  )}
                 </div>
               </div>
 
@@ -188,6 +194,22 @@ export function AdviserRequestHistory({
                         : "Adviser remarks:"}
                   </strong>
                   <p className="whitespace-pre-wrap">{item.responseNote}</p>
+                </div>
+              )}
+              {item.assignmentEndedAt && (
+                <div className="mt-3 rounded-lg border border-[var(--color-border)] p-3 text-xs text-[var(--color-text-secondary)]">
+                  <strong>
+                    Assignment ended: {formatDateTime(item.assignmentEndedAt)}
+                  </strong>
+                  <p className="mt-1">
+                    This adviser previously accepted the request and is no
+                    longer assigned.
+                  </p>
+                  {item.assignmentEndReason && (
+                    <p className="mt-1 whitespace-pre-wrap">
+                      Reason: {item.assignmentEndReason}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

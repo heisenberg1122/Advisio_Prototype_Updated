@@ -32,6 +32,7 @@ import { WorkflowResourcesCard } from "@/components/workflow/WorkflowResourcesCa
 import { AdviserProfileModal } from "@/components/profile/AdviserProfileModal";
 import { AdviserRequestProgressTracker } from "@/components/workflow/AdviserRequestProgressTracker";
 import { AdviserRequestHistory } from "@/components/workflow/AdviserRequestHistory";
+import { AdviserAssignmentNotice } from "@/components/workflow/AdviserChanges";
 import { WithdrawAdviserRequestModal } from "@/components/workflow/WithdrawAdviserRequestModal";
 import { Avatar } from "@/components/ui/Avatar";
 import {
@@ -523,9 +524,8 @@ export default function ResearchTasksPage() {
   const currentSequence =
     workflowProject?.workflowInstance?.currentStage?.sequence || 0;
   const isApprovedTask = (task: any) =>
-    task.submission?.status === "APPROVED" ||
-    task.adviserMilestone?.status === "APPROVED" ||
-    task.stage.sequence < currentSequence;
+    task.isAdviserMilestone ? task.adviserMilestone?.status === "APPROVED" :
+    task.submission?.status === "APPROVED" || task.stage.sequence < currentSequence;
   const completed = tasks.filter(isApprovedTask).length;
   // Priority puts work needing attention first, then current work, then work
   // awaiting review, then locked stages, then approved ones; stage order breaks
@@ -534,7 +534,7 @@ export default function ResearchTasksPage() {
     const status = taskDisplayStatus(task, currentSequence);
     if (["REVISION_REQUIRED", "REJECTED", "DECLINED"].includes(status)) return 0;
     if (["IN_PROGRESS", "NOT_STARTED", "READY_TO_START"].includes(status)) return 1;
-    if (["SUBMITTED", "UNDER_REVIEW", "PENDING_ADVISER"].includes(status)) return 2;
+    if (["SUBMITTED", "UNDER_REVIEW", "PENDING_ADVISER", "AWAITING_REASSIGNMENT"].includes(status)) return 2;
     if (status === "LOCKED") return 3;
     return 4;
   };
@@ -966,7 +966,7 @@ export default function ResearchTasksPage() {
                         </h2>
                         {task.conditionMessage && <p className="rt-condition mt-2 text-sm font-semibold text-amber-700 dark:text-amber-300">{task.conditionMessage}</p>}
                         <p className="rt-description">
-                          {task.instructions}
+                          {task.adviserMilestone?.status === "AWAITING_REASSIGNMENT" ? "Your adviser ended the assignment. Your coordinator will choose and approve a replacement. View details for the reason and date." : task.instructions}
                         </p>
                         <div className="rt-metadata">
                           {needsAdviserApproval(task) && <span>Adviser approval required</span>}
@@ -1031,7 +1031,7 @@ export default function ResearchTasksPage() {
   );
 }
 
-function AdviserMilestoneAction({ task, project, isLeader }: any) {
+export function AdviserMilestoneAction({ task, project, isLeader }: any) {
   const queryClient = useQueryClient();
   const [profileOpen, setProfileOpen] = useState(false);
   const [selectedProfile, setSelectedProfile] = useState<any | null>(null);
@@ -1044,6 +1044,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
 
   const milestone = task.adviserMilestone || { status: "NOT_STARTED" };
   const status = milestone.status || "NOT_STARTED";
+  const awaitingReassignment = status === "AWAITING_REASSIGNMENT";
   const adviserName = milestone.adviser
     ? `${milestone.adviser.firstName || ""} ${milestone.adviser.lastName || ""}`.trim() ||
       milestone.adviser.email
@@ -1052,7 +1053,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
     ? `${milestone.adviser.firstName?.[0] || "A"}${milestone.adviser.lastName?.[0] || ""}`.toUpperCase()
     : "FA";
   const canSelect =
-    isLeader && (status === "NOT_STARTED" || status === "DECLINED");
+    isLeader && !awaitingReassignment && (status === "NOT_STARTED" || status === "DECLINED");
   const canWithdraw =
     isLeader && status === "PENDING_ADVISER" && milestone.requestId;
 
@@ -1106,6 +1107,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
 
   return (
     <div className="space-y-6">
+      {milestone.assignmentChange && <AdviserAssignmentNotice change={milestone.assignmentChange} />}
       {/* 1. Request Progress Tracker */}
       <AdviserRequestProgressTracker
         solo={project?.participationMode === "SOLO"}
@@ -1154,7 +1156,9 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
             </p>
             <h3 className="mt-1 text-lg font-bold text-[var(--color-text-primary)]">
               {status === "APPROVED"
-                ? "Official Adviser Accepted"
+                ? "Official Adviser Assigned"
+                : awaitingReassignment
+                  ? "Awaiting Coordinator Reassignment"
                 : status === "PENDING_ADVISER"
                   ? "Waiting for Adviser Response"
                   : status === "DECLINED"
@@ -1232,7 +1236,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
               {milestone.acceptedAt && (
                 <span>
                   <strong className="text-[var(--color-text-primary)]">
-                    Accepted:
+                    Assigned:
                   </strong>{" "}
                   {new Date(milestone.acceptedAt).toLocaleString()}
                 </span>
@@ -1267,13 +1271,15 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
               <div>
                 <strong className="block font-bold">Milestone Completed</strong>
                 <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
-                  {adviserName} accepted your adviser request. This
-                  milestone was approved automatically without requiring
-                  document submission. Your research may proceed to the next
+                  {adviserName} is your assigned adviser. This
+                  milestone is complete without requiring document submission.
+                  Your research may proceed to the next
                   milestone.
                 </p>
               </div>
             </div>
+          ) : awaitingReassignment ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">Your previous adviser is no longer assigned. Your research coordinator will select and approve a replacement. The old acceptance is kept in Request History below.</p>
           ) : status === "PENDING_ADVISER" ? (
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 dark:border-blue-900/60 dark:bg-blue-950/30 p-4 text-sm text-blue-900 dark:text-blue-200">

@@ -21,6 +21,54 @@ type Change = {
   requestedBy: Person;
   research: { id: string; title: string; groupName?: string };
 };
+export function AdviserAssignmentNotice({
+  change,
+}: {
+  change: Omit<Change, "research" | "requestedBy">;
+}) {
+  const pending = change.status === "PENDING";
+  const ended = change.kind === "ADVISER_WITHDRAWAL";
+  return (
+    <section className={panel} aria-label="Adviser assignment update">
+      <h4 className="font-semibold">
+        {change.status === "APPROVED"
+          ? "Replacement adviser assigned"
+          : ended
+            ? "Adviser ended assignment"
+            : change.status === "REJECTED"
+              ? "Adviser change declined"
+              : change.status === "CANCELLED"
+                ? "Adviser change cancelled"
+                : "Adviser change requested"}
+      </h4>
+      <p className="text-sm">
+        {ended ? "Previous adviser" : "Adviser"}: {name(change.adviser)} ·{" "}
+        {new Date(change.createdAt).toLocaleString()}
+      </p>
+      <p className="whitespace-pre-wrap text-sm">{change.reason}</p>
+      {pending && (
+        <>
+          <p className="font-semibold">Awaiting coordinator reassignment</p>
+          <p className="text-sm">
+            {ended
+              ? "Your adviser has ended the assignment. Your coordinator will choose and approve a replacement. You do not need to submit another adviser request."
+              : "Your current adviser stays assigned until the coordinator approves a replacement."}
+          </p>
+        </>
+      )}
+      {change.replacement && (
+        <p className="text-sm">
+          Replacement adviser: {name(change.replacement)}
+        </p>
+      )}
+      {change.responseNote && (
+        <p className="whitespace-pre-wrap text-sm">
+          Coordinator: {change.responseNote}
+        </p>
+      )}
+    </section>
+  );
+}
 const name = (person?: Person) =>
   person ? `${person.firstName} ${person.lastName}` : "";
 const button =
@@ -91,33 +139,7 @@ export function StudentAdviserChange({
           </button>
         </p>
       )}
-      {latest && (
-        <div className={panel}>
-          <p className="font-semibold">
-            {pending
-              ? "Awaiting coordinator reassignment"
-              : `Adviser change: ${latest.status.toLowerCase()}`}
-          </p>
-          <p className="whitespace-pre-wrap text-sm">{latest.reason}</p>
-          {pending && (
-            <p className="text-sm">
-              {pending.kind === "STUDENT_CHANGE"
-                ? "Your current adviser stays assigned until the coordinator approves a replacement."
-                : "Your adviser has ended the assignment. Your coordinator will arrange a replacement."}
-            </p>
-          )}
-          {latest.replacement && (
-            <p className="text-sm">
-              Replacement adviser: {name(latest.replacement)}
-            </p>
-          )}
-          {latest.responseNote && (
-            <p className="whitespace-pre-wrap text-sm">
-              Coordinator: {latest.responseNote}
-            </p>
-          )}
-        </div>
-      )}
+      {latest && <AdviserAssignmentNotice change={latest} />}
       {canRequest && hasAdviser && (
         <button
           type="button"

@@ -31,6 +31,42 @@ export function AdviserRequestProgressTracker({
   const isWithdrawn =
     !isApproved && !isPending && latestRequestStatus === "CANCELLED";
 
+  if (status === "AWAITING_REASSIGNMENT")
+    return (
+      <section
+        className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs"
+        aria-label="Adviser reassignment progress"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-extrabold uppercase tracking-wider text-[var(--color-text-secondary)]">
+            Adviser reassignment
+          </h4>
+          <Tag variant="warn">Awaiting reassignment</Tag>
+        </div>
+        <ol className="grid gap-4 text-sm sm:grid-cols-3">
+          <li>
+            <strong className="block">1. Previous assignment ended</strong>
+            <span className="text-[var(--color-text-secondary)]">
+              No adviser is currently assigned.
+            </span>
+          </li>
+          <li aria-current="step">
+            <strong className="block">2. Coordinator review</strong>
+            <span className="text-[var(--color-text-secondary)]">
+              Your professor chooses an eligible replacement.
+            </span>
+          </li>
+          <li>
+            <strong className="block">3. Replacement assigned</strong>
+            <span className="text-[var(--color-text-secondary)]">
+              This requirement completes when the coordinator approves the new
+              adviser.
+            </span>
+          </li>
+        </ol>
+      </section>
+    );
+
   const formatDate = (date: string | Date | null | undefined) => {
     if (!date) return null;
     try {
@@ -63,7 +99,9 @@ export function AdviserRequestProgressTracker({
         ? `Sent on ${formatDate(requestedAt)}`
         : isPending || isApproved
           ? "Invitation sent"
-          : solo ? "You send the request" : "Leader sends request",
+          : solo
+            ? "You send the request"
+            : "Leader sends request",
       state:
         isApproved || isPending || isDeclined || isWithdrawn
           ? "completed"
@@ -79,11 +117,11 @@ export function AdviserRequestProgressTracker({
         ? "Request Declined"
         : isWithdrawn
           ? "Request Withdrawn"
-          : "Adviser Acceptance",
+          : "Adviser Assignment",
       description: isApproved
         ? acceptedAt
-          ? `Accepted ${formatDate(acceptedAt)}`
-          : "Official acceptance"
+          ? `Assigned ${formatDate(acceptedAt)}`
+          : "Official assignment"
         : isPending
           ? "Awaiting decision"
           : isDeclined
@@ -91,7 +129,9 @@ export function AdviserRequestProgressTracker({
               ? `Declined ${formatDate(respondedAt)}`
               : "Declined by faculty"
             : isWithdrawn
-              ? solo ? "Request withdrawn" : "Withdrawn by leader"
+              ? solo
+                ? "Request withdrawn"
+                : "Withdrawn by leader"
               : "Faculty review",
       state: isApproved
         ? "completed"

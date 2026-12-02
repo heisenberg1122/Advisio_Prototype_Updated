@@ -7,6 +7,7 @@ import {
   createIntegrationFixtureScope,
 } from "../test/database-integration.js";
 import { synchronizeAdviserMilestone } from "./adviser-milestone.service.js";
+import { createAdviserChange } from "./adviser-change.service.js";
 import { getMilestoneProgress, reconcileMilestoneProgress } from "./research-workflow-integration.service.js";
 
 const databaseDescribe =
@@ -293,5 +294,20 @@ databaseDescribe("adviser milestone integration", () => {
     );
     expect(await prisma.workflowInstance.findUniqueOrThrow({ where: { researchId: projectId } }))
       .toMatchObject({ currentStageId: nextStageId, completedAt: null });
+  });
+
+  it("shows coordinator reassignment and historical acceptance after the adviser ends the assignment", async () => {
+    const project = await prisma.researchProject.findUniqueOrThrow({ where: { id: projectId } });
+    const change = await createAdviserChange({
+      id: adviserId, roles: ["ADVISER"], collegeId: project.collegeId,
+      programId: project.programId, permissions: [], email: "adviser@isolated.test", universityId: adviserId,
+    }, projectId, "Unavailable to continue advising this term.", true);
+    const stage = (await getMilestoneProgress(prisma, projectId)).find(item => item.id === adviserStageId)!;
+    expect(stage).toMatchObject({ status: "AWAITING_REASSIGNMENT", completed: false, completedRequirements: 0 });
+    expect(stage.adviserMilestone).toMatchObject({
+      status: "AWAITING_REASSIGNMENT", adviser: null, requestId: null, acceptedAt: null,
+      assignmentChange: { id: change.id, kind: "ADVISER_WITHDRAWAL", status: "PENDING" },
+      requestHistory: [{ status: "ACCEPTED", adviser: { id: adviserId }, assignmentEndedAt: change.createdAt }],
+    });
   });
 });

@@ -17,6 +17,7 @@ export type MilestoneDisplayStatus =
   | "AWAITING_REVIEW"
   | "REVISION_REQUIRED"
   | "PENDING_ADVISER"
+  | "AWAITING_REASSIGNMENT"
   | "DECLINED"
   | "APPROVED"
   | "COMPLETED";
@@ -24,6 +25,7 @@ export type MilestoneDisplayStatus =
 export type AdviserMilestoneStatus =
   | "NOT_STARTED"
   | "PENDING_ADVISER"
+  | "AWAITING_REASSIGNMENT"
   | "DECLINED"
   | "APPROVED";
 
@@ -214,8 +216,10 @@ function displayStatus(
 export function resolveAdviserMilestoneStatus(options: {
   hasEligibleAdviser: boolean;
   requestStatus?: string | null;
+  hasPendingReassignment?: boolean;
 }): AdviserMilestoneStatus {
   if (options.hasEligibleAdviser) return "APPROVED";
+  if (options.hasPendingReassignment) return "AWAITING_REASSIGNMENT";
   if (options.requestStatus === "PENDING") return "PENDING_ADVISER";
   if (options.requestStatus === "REJECTED") return "DECLINED";
   return "NOT_STARTED";
@@ -272,6 +276,15 @@ export async function getMilestoneProgress(
               email: true,
             },
           },
+        },
+      },
+      adviserChangeRequests: {
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true, kind: true, status: true, reason: true, createdAt: true,
+          reviewedAt: true, responseNote: true,
+          adviser: { select: adviserIdentitySelect },
+          replacement: { select: adviserIdentitySelect },
         },
       },
       workflowInstance: {
@@ -411,17 +424,22 @@ export async function getMilestoneProgress(
               request.workflowStageId === null,
           )
         : [];
-    const adviserRequest =
-      stageRequests.find((r) => r.status === "ACCEPTED") ||
-      stageRequests.find((r) => r.status === "PENDING") ||
-      stageRequests[0] ||
-      null;
+    const assignmentChanges = project.adviserChangeRequests || [];
+    const pendingReassignment = assignmentChanges.find(change => change.status === "PENDING");
+    // An old acceptance is history, not proof of a current assignment. It must
+    // not override a replacement's request or assignment date.
+    const adviserRequest = activeAdviser
+      ? stageRequests.find(request => request.adviser.id === activeAdviser.user.id && request.status === "ACCEPTED") || null
+      : pendingReassignment ? null
+      : stageRequests.find(request => request.status === "PENDING") ||
+        (stageRequests[0]?.status !== "ACCEPTED" ? stageRequests[0] : null) || null;
     const adviserMilestoneStatus: AdviserMilestoneStatus | null =
       stage.milestoneType !== "ADVISER_SELECTION"
         ? null
         : resolveAdviserMilestoneStatus({
             hasEligibleAdviser: Boolean(activeAdviser),
             requestStatus: adviserRequest?.status,
+            hasPendingReassignment: Boolean(pendingReassignment),
           });
     const defenseApproved = Boolean(
       project.defenseEligibilities?.some(
@@ -495,7 +513,13 @@ export async function getMilestoneProgress(
                   : activeAdviser?.joinedAt || null,
               responseNote: adviserRequest?.responseNote || null,
               requestedBy: adviserRequest?.requestedBy || null,
-              requestHistory: stageRequests.map((req) => ({
+              assignmentChange: stage.milestoneType === "ADVISER_SELECTION" ? assignmentChanges[0] || null : null,
+              requestHistory: stageRequests.map((req) => {
+                const ended = req.status === "ACCEPTED" ? assignmentChanges.find(change => {
+                  const endedAt = change.kind === "ADVISER_WITHDRAWAL" ? change.createdAt : change.status === "APPROVED" ? change.reviewedAt : null;
+                  return endedAt && change.adviser.id === req.adviser.id && endedAt >= (req.respondedAt || req.createdAt);
+                }) : undefined;
+                return {
                 id: req.id,
                 status: req.status,
                 createdAt: req.createdAt,
@@ -503,7 +527,9 @@ export async function getMilestoneProgress(
                 responseNote: req.responseNote,
                 adviser: req.adviser,
                 requestedBy: req.requestedBy,
-              })),
+                assignmentEndedAt: ended ? ended.kind === "ADVISER_WITHDRAWAL" ? ended.createdAt : ended.reviewedAt : null,
+                assignmentEndReason: ended?.reason || null,
+              }; }),
             }
           : null,
       tasks,
