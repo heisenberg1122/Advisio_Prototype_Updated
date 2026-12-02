@@ -20,6 +20,16 @@ const account = {
   ],
 };
 describe("college authorization", () => {
+  it("uses each college's assigned program and roles without leaking the home program", () => {
+    const scoped = { ...account, collegeMemberships: [
+      { ...account.collegeMemberships[0], programId: "program-a", program: { id: "program-a", name: "BS Accountancy", code: "BSA" } },
+      { ...account.collegeMemberships[1], programId: "program-b", program: { id: "program-b", name: "BS Information Technology", code: "BSIT" } },
+    ] };
+    const result = resolveCollegeAuthorization(scoped, "b");
+    expect(result).toMatchObject({ collegeId: "b", programId: "program-b", roles: ["PANELIST"] });
+    expect(result.availableColleges.find((item) => item.college.id === "b")?.program?.code).toBe("BSIT");
+    expect(resolveCollegeAuthorization({ ...scoped, collegeMemberships: [scoped.collegeMemberships[0], { ...scoped.collegeMemberships[1], program: { ...scoped.collegeMemberships[1].program, isActive: false } }] }, "b").programId).toBeNull();
+  });
   it("uses only the roles approved for the selected college", () => {
     expect(resolveCollegeAuthorization(account).roles).toEqual([
       "RESEARCHER",

@@ -491,7 +491,10 @@ model Program {
   researchWorkspaces ResearchWorkspace[]
   calendarEvents     CalendarEvent[]
 
+  collegeMemberships CollegeMembership[]
+
   @@unique([collegeId, code])
+  @@unique([id, collegeId])
   @@index([isActive])
   @@map("programs")
 }
@@ -673,15 +676,18 @@ model AccountInvitation {
 model CollegeMembership {
   userId      String              @map("user_id") @db.Uuid
   collegeId   String              @map("college_id") @db.Uuid
+  programId   String?             @map("program_id") @db.Uuid
   roleNames   InstitutionalRole[] @map("role_names")
   grantedById String?             @map("granted_by_id") @db.Uuid
   createdAt   DateTime            @default(now()) @map("created_at")
   updatedAt   DateTime            @updatedAt @map("updated_at")
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   college     College             @relation(fields: [collegeId], references: [id], onDelete: Restrict)
+  program     Program?            @relation(fields: [programId, collegeId], references: [id, collegeId], onDelete: Restrict)
 
   @@id([userId, collegeId])
   @@index([collegeId])
+  @@index([programId, collegeId])
   @@map("college_memberships")
 }
 

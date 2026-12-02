@@ -395,6 +395,10 @@ router.patch(
           data: { programId: program.id, maxAdviseeGroups, isAcceptingAdvisees, adviserCapacityNote: note, adviserCapacitySetBy: req.user!.id, adviserCapacitySetAt: new Date() },
           select: { id: true, firstName: true, lastName: true, email: true },
         });
+        await tx.collegeMembership.updateMany({
+          where: { userId: target.id, collegeId },
+          data: { programId: program.id },
+        });
         await tx.auditLog.create({
           data: { userId: req.user!.id, action: AuditAction.UPDATE, entityType: "ADVISER", entityId: target.id, oldValues: { programId: target.programId, maxAdviseeGroups: target.maxAdviseeGroups, isAcceptingAdvisees: target.isAcceptingAdvisees }, newValues: { programId: program.id, maxAdviseeGroups, isAcceptingAdvisees, note }, ipAddress: req.ip, userAgent: req.get("user-agent") || null },
         });

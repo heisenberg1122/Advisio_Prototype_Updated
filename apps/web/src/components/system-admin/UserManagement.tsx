@@ -34,7 +34,7 @@ type User = {
   college?: { id: string; code: string; name: string } | null;
   program?: { id: string; code: string; name: string } | null;
   roles: { role: Role }[];
-  collegeMemberships?: { collegeId: string; roleNames: RoleName[]; college: { id: string; name: string; code: string } }[];
+  collegeMemberships?: { collegeId: string; roleNames: RoleName[]; college: { id: string; name: string; code: string }; program?: { id: string; name: string; code: string } | null }[];
   createdAt: string;
   lastLoginAt?: string | null;
 };
@@ -178,6 +178,7 @@ export function UserManagement({
   const [verificationConfirmed, setVerificationConfirmed] = useState(false);
   const [verificationNote, setVerificationNote] = useState("");
   const [collegeReason, setCollegeReason] = useState("");
+  const [transferFacultyAccess, setTransferFacultyAccess] = useState(false);
   const [suspensionReason, setSuspensionReason] = useState("");
   const [archivedView, setArchivedView] = useState(
     initialStatus === "INACTIVE",
@@ -252,7 +253,10 @@ export function UserManagement({
     const collegeRoles = user.collegeMemberships?.find((membership) => membership.collegeId === collegeId)?.roleNames || [];
     setSelectedRoles([...collegeRoles, ...user.roles.map(({ role }) => role.name).filter((role) => ["RESEARCHER", "SYSTEM_ADMIN"].includes(role))]);
     setSelectedCollegeId(collegeId);
-    setSelectedProgramId(user.college?.id && user.program ? user.program.id : "");
+    setSelectedProgramId(type === "roles"
+      ? user.collegeMemberships?.find((item) => item.collegeId === collegeId)?.program?.id || (collegeId === user.college?.id ? user.program?.id || "" : "")
+      : user.college?.id && user.program ? user.program.id : "");
+    setTransferFacultyAccess(false);
     setVerificationConfirmed(false);
     setVerificationNote("");
     setCollegeReason("");
@@ -301,6 +305,7 @@ export function UserManagement({
     try {
       await apiClient.put(`/api/users/${dialog.user.id}/roles`, {
         collegeId: selectedCollegeId || null,
+        programId: selectedProgramId || null,
         roleNames: selectedRoles,
         verificationConfirmed,
         verificationNote,
@@ -309,7 +314,7 @@ export function UserManagement({
       setDialog(null);
       setFeedback({
         tone: "success",
-        message: `Verified roles were updated for ${dialog.user.universityId}.`,
+        message: `College and program roles were saved for ${dialog.user.universityId}. The user must sign in again to use the updated assignments.`,
       });
     } catch (error) {
       setFeedback({
@@ -327,10 +332,11 @@ export function UserManagement({
     setWorking(true);
     setFeedback(null);
     try {
-      const { user: updated, requiresSignIn } = await apiClient.patch<{ user: Pick<User, "college" | "program">; requiresSignIn?: boolean }>(`/api/users/${dialog.user.id}/college`, {
+      const { user: updated, reauthenticationRequired } = await apiClient.patch<{ user: Pick<User, "college" | "program">; reauthenticationRequired?: boolean }>(`/api/users/${dialog.user.id}/college`, {
         collegeId: selectedCollegeId || null,
         programId: selectedProgramId || null,
         reason: collegeReason,
+        ...(transferFacultyAccess ? { transferFacultyAccess: true } : {}),
       });
       await refresh();
       if ((updated.college?.id || "") !== selectedCollegeId || (updated.program?.id || "") !== selectedProgramId) {
@@ -340,7 +346,7 @@ export function UserManagement({
       setDialog(null);
       setFeedback({
         tone: "success",
-        message: `Academic assignment saved for ${dialog.user.universityId}. ${updated.college?.name || "No college assigned"} · ${updated.program?.name || "No program assigned"}.${requiresSignIn ? " The faculty member must sign in again to use the updated college access and branding." : ""}`,
+        message: `Academic assignment saved for ${dialog.user.universityId}. ${updated.college?.name || "No college assigned"} · ${updated.program?.name || "No program assigned"}.${reauthenticationRequired ? " The user must sign in again to open the updated college workspace." : ""}`,
       });
     } catch (error) {
       setFeedback({
@@ -509,7 +515,7 @@ export function UserManagement({
                 </span>
                 <span className="rs-text rs-hide-small">
                   <strong data-weight="normal">{user.college?.code || "—"}</strong>
-                  <small>{user.program?.code || "No program"}</small>
+                  <small>{user.program?.code || "No program"}{(user.collegeMemberships?.length || 0) > 1 ? ` · ${user.collegeMemberships!.length} college workspaces` : ""}</small>
                 </span>
                 <StatusDot tone={statusDotTone[user.status]}>{statusLabels[user.status]}</StatusDot>
                 <span className="rs-note rs-hide-small">{user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : "Never"}</span>
@@ -598,9 +604,30 @@ export function UserManagement({
 
             {dialog.type === "roles" && (
               <div className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="text-sm font-semibold sm:col-span-2">College scope<select value={selectedCollegeId} onChange={(event) => { const collegeId = event.target.value; setSelectedCollegeId(collegeId); const faculty = dialog.user.collegeMemberships?.find((item) => item.collegeId === collegeId)?.roleNames || []; setSelectedRoles([...faculty, ...(collegeId === dialog.user.college?.id || !collegeId ? dialog.user.roles.map(({ role }) => role.name).filter((role) => ["RESEARCHER", "SYSTEM_ADMIN"].includes(role)) : [])]); }} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[var(--color-text-primary)]">{!dialog.user.college && <option value="">Global account roles</option>}{[...new Map([...(dialog.user.college ? [dialog.user.college] : []), ...(dialog.user.collegeMemberships || []).map((item) => item.college)].map((college) => [college.id, college])).values()].map((college) => <option key={college.id} value={college.id}>{college.name}</option>)}</select></label>
-                <p className="text-sm text-[var(--color-text-secondary)] sm:col-span-2">Remove approved faculty roles here. New faculty roles and additional colleges require an invitation accepted by the account owner.</p>
-                <Button className="sm:col-span-2" variant="secondary" onClick={() => { setInviteTarget(dialog.user); setDialog(null); setInviteOpen(true); }}>Invite additional college access</Button>
+                <div className="space-y-2 sm:col-span-2">
+                  <p className="text-sm font-semibold">Current college assignments</p>
+                  {dialog.user.collegeMemberships?.length ? dialog.user.collegeMemberships.map((membership) => (
+                    <button type="button" key={membership.collegeId} disabled={working} onClick={() => {
+                      setSelectedCollegeId(membership.collegeId);
+                      setSelectedProgramId(membership.program?.id || (membership.collegeId === dialog.user.college?.id ? dialog.user.program?.id || "" : ""));
+                      setSelectedRoles([...membership.roleNames, ...(membership.collegeId === dialog.user.college?.id ? dialog.user.roles.map(({ role }) => role.name).filter((role) => ["RESEARCHER", "SYSTEM_ADMIN"].includes(role)) : [])]);
+                    }} className="block w-full rounded-xl border border-[var(--color-border)] p-3 text-left text-sm hover:bg-[var(--color-primary-light)]">
+                      <strong>{membership.college.name}{membership.program ? ` · ${membership.program.code}` : ""}</strong>
+                      <span className="mt-1 block text-[var(--color-text-secondary)]">{membership.roleNames.map((role) => roleLabels[role]).join(", ")}</span>
+                    </button>
+                  )) : <p className="text-sm text-[var(--color-text-secondary)]">No faculty college assignments yet.</p>}
+                </div>
+                <label className="text-sm font-semibold sm:col-span-2">College / School for these roles<select aria-label="College for roles" value={selectedCollegeId} disabled={working || collegesQuery.isLoading || collegesQuery.isError} onChange={(event) => {
+                  const collegeId = event.target.value;
+                  const membership = dialog.user.collegeMemberships?.find((item) => item.collegeId === collegeId);
+                  setSelectedCollegeId(collegeId);
+                  setSelectedProgramId(membership?.program?.id || (collegeId === dialog.user.college?.id ? dialog.user.program?.id || "" : ""));
+                  setSelectedRoles([...(membership?.roleNames || []), ...(collegeId === dialog.user.college?.id || !collegeId ? dialog.user.roles.map(({ role }) => role.name).filter((role) => ["RESEARCHER", "SYSTEM_ADMIN"].includes(role)) : [])]);
+                }} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[var(--color-text-primary)]">{!dialog.user.college && <option value="">Global account roles</option>}{[...new Map([...(collegesQuery.data?.colleges || []), ...(dialog.user.college ? [dialog.user.college] : []), ...(dialog.user.collegeMemberships || []).map((item) => item.college)].map((college) => [college.id, college])).values()].map((college) => <option key={college.id} value={college.id}>{college.name}</option>)}</select></label>
+                <label className="text-sm font-semibold sm:col-span-2">Program for these roles<select aria-label="Program for roles" value={selectedProgramId} disabled={working || !assignmentCollege} onChange={(event) => setSelectedProgramId(event.target.value)} className="mt-1 min-h-11 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[var(--color-text-primary)]"><option value="">No program assigned</option>{assignmentPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
+                {collegesQuery.isError && <div className="sm:col-span-2"><ActionFeedback feedback={{ tone: "error", message: "Could not load colleges and programs. Close this dialog and refresh the page to try again." }} /></div>}
+                <p className="text-sm text-[var(--color-text-secondary)] sm:col-span-2">Select the roles this person may use in this college and program. Assignments in other colleges stay available. Verify institutional eligibility before saving.</p>
+                <Button className="sm:col-span-2" variant="secondary" onClick={() => { setInviteTarget(dialog.user); setDialog(null); setInviteOpen(true); }}>Send a faculty invitation instead</Button>
                 {rolesQuery.data?.roles
                   .filter((role) => isAssignableRole(role.name))
                   .map((role) => (
@@ -611,7 +638,7 @@ export function UserManagement({
                       <input
                         type="checkbox"
                         checked={selectedRoles.includes(role.name)}
-                        disabled={role.name === "RESEARCHER" ? selectedCollegeId !== (dialog.user.college?.id || "") : !dialog.user.collegeMemberships?.find((membership) => membership.collegeId === selectedCollegeId)?.roleNames.includes(role.name)}
+                        disabled={working || (role.name === "RESEARCHER" ? selectedCollegeId !== (dialog.user.college?.id || "") : !selectedCollegeId)}
                         onChange={() => toggleRole(role.name)}
                         className="mt-0.5 accent-[#C9A227]"
                       />
@@ -633,8 +660,7 @@ export function UserManagement({
             {dialog.type === "college" && (
               <div className="mt-5 space-y-4">
                 <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-800 dark:border-blue-900/40 dark:bg-blue-950/30 dark:text-blue-200">
-                  Set the account’s home college and academic program. A Professor
-                  Coordinator needs a program to create workflows in that college.
+                  Set the default college and program. Existing faculty roles move with a transfer to a new college. Selecting a college the user already has keeps both college workspaces. Use Manage Roles to add another college without transferring access.
                 </div>
                 <div>
                   <label
@@ -649,7 +675,8 @@ export function UserManagement({
                     onChange={(event) => {
                       const collegeId = event.target.value;
                       setSelectedCollegeId(collegeId);
-                      setSelectedProgramId(collegeId === dialog.user.college?.id ? dialog.user.program?.id || "" : "");
+                      setSelectedProgramId(dialog.user.collegeMemberships?.find((membership) => membership.collegeId === collegeId)?.program?.id || (collegeId === dialog.user.college?.id ? dialog.user.program?.id || "" : ""));
+                      setTransferFacultyAccess(false);
                     }}
                     disabled={working || collegesQuery.isLoading || collegesQuery.isError}
                     className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#101b2b] px-3 py-2.5 text-base text-slate-900 dark:text-white"
@@ -666,6 +693,9 @@ export function UserManagement({
                   </select>
                 </div>
                 <div>
+                  {selectedCollegeId !== dialog.user.college?.id && dialog.user.collegeMemberships?.some((item) => item.collegeId === selectedCollegeId) && dialog.user.collegeMemberships.some((item) => item.collegeId === dialog.user.college?.id) && (
+                    <label className="mb-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={transferFacultyAccess} onChange={(event) => setTransferFacultyAccess(event.target.checked)} className="mt-1" /><span>Transfer roles from {dialog.user.college?.name} to the selected college and remove the previous college assignment.</span></label>
+                  )}
                   <label htmlFor="assigned-program" className="mb-1.5 block text-sm font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Academic program
                   </label>
@@ -786,6 +816,7 @@ export function UserManagement({
                 <Button
                   onClick={() => void handleRoles()}
                   disabled={
+                    !assignmentReady ||
                     !verificationConfirmed ||
                     verificationNote.trim().length < 10
                   }

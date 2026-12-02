@@ -20,9 +20,10 @@ const state = vi.hoisted(() => ({
   program: vi.fn(),
   update: vi.fn(),
   audit: vi.fn(),
+  upsert: vi.fn(),
+  removeMembership: vi.fn(),
+  updateMemberships: vi.fn(),
   previousAssignment: vi.fn(),
-  membershipUpsert: vi.fn(),
-  membershipDelete: vi.fn(),
 }));
 vi.mock("../middleware/auth", () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -40,9 +41,10 @@ vi.mock("../lib/prisma.js", () => ({
     college: { findFirst: state.college },
     program: { findFirst: state.program },
     $transaction: (callback: (tx: unknown) => unknown) => callback({
-      user: { update: state.update },
+      $executeRaw: vi.fn(),
+      user: { update: state.update, findUnique: state.findUnique },
+      collegeMembership: { upsert: state.upsert, deleteMany: state.removeMembership, updateMany: state.updateMemberships },
       auditLog: { create: state.audit, findFirst: state.previousAssignment },
-      collegeMembership: { upsert: state.membershipUpsert, deleteMany: state.membershipDelete },
     }),
   },
   InstitutionalRole: {},
@@ -138,10 +140,10 @@ describe("academic assignment", () => {
     });
 
   beforeEach(() => {
+    state.previousAssignment.mockResolvedValue(null);
     state.college.mockResolvedValue({ id: "cit" });
     state.program.mockResolvedValue({ id: "bsit" });
-    state.previousAssignment.mockResolvedValue(null);
-    state.findUnique.mockResolvedValue({ id: "user-1", collegeId: "cit", programId: "bscs", memberships: [], roles: [], collegeMemberships: [] });
+    state.findUnique.mockResolvedValue({ id: "user-1", email: "faculty@example.test", collegeId: "cit", programId: "bscs", memberships: [], collegeMemberships: [] });
     state.update.mockResolvedValue({ id: "user-1", program: { id: "bsit", name: "BS Information Technology" } });
   });
 
@@ -181,20 +183,43 @@ describe("academic assignment", () => {
   it("allows a program assignment within the home college while blocking a conflicting college transfer", async () => {
     state.findUnique.mockResolvedValue({
       id: "user-1",
+      email: "faculty@example.test",
       collegeId: "cit",
       programId: null,
-      roles: [],
-      collegeMemberships: [],
       memberships: [{ research: { collegeId: "cit", title: "Active project" } }],
+      collegeMemberships: [],
     });
     expect((await save({ collegeId: "cas", programId: "bsbio" })).status).toBe(409);
     expect(state.update).not.toHaveBeenCalled();
     expect((await save({ programId: "bsit" })).status).toBe(200);
   });
 
+  it("repairs stale faculty scope even when the home college was already changed", async () => {
+    state.findUnique.mockResolvedValue({ id: "user-1", email: "faculty@example.test", collegeId: "cit", programId: "bsit", memberships: [], collegeMemberships: [{ collegeId: "coa", roleNames: ["ADVISER", "PANELIST", "RESEARCH_COORDINATOR", "DEAN"] }] });
+    const response = await save({ programId: "bsit" });
+    expect(response.status).toBe(200);
+    expect((await response.json()).facultyAccessTransferred).toBe(true);
+    expect(state.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ collegeId: "cit", programId: "bsit", roleNames: ["ADVISER", "PANELIST", "RESEARCH_COORDINATOR", "DEAN"] }) }));
+    expect(state.removeMembership).toHaveBeenCalledWith({ where: { userId: "user-1", collegeId: "coa" } });
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: { collegeId: "cit", programId: "bsit", sessionVersion: { increment: 1 } } }));
+  });
+
+  it("does not remove existing college workspaces when selecting an approved default", async () => {
+    state.findUnique.mockResolvedValue({ id: "user-1", email: "faculty@example.test", collegeId: "coa", programId: null, memberships: [], collegeMemberships: [{ collegeId: "coa", roleNames: ["ADVISER"] }, { collegeId: "cit", roleNames: ["DEAN"] }] });
+    expect((await save({ programId: "bsit" })).status).toBe(200);
+    expect(state.upsert).not.toHaveBeenCalled();
+    expect(state.removeMembership).not.toHaveBeenCalled();
+  });
+
+  it("blocks a stale-scope repair while old-college projects still need reassignment", async () => {
+    state.findUnique.mockResolvedValue({ id: "user-1", email: "faculty@example.test", collegeId: "cit", programId: "bsit", memberships: [{ research: { collegeId: "coa", title: "Existing project" } }], collegeMemberships: [{ collegeId: "coa", roleNames: ["ADVISER"] }] });
+    expect((await save()).status).toBe(409);
+    expect(state.upsert).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
+  });
   it("moves the faculty home membership and revokes stale college sessions in the same transaction", async () => {
     state.findUnique.mockResolvedValue({
-      id: "user-1", collegeId: "coa", programId: "bsa", memberships: [],
+      id: "user-1", email: "faculty@example.test", collegeId: "coa", programId: "bsa", memberships: [],
       roles: [{ role: { name: "ADVISER" } }, { role: { name: "PANELIST" } }],
       collegeMemberships: [
         { collegeId: "coa", roleNames: ["ADVISER"] },
@@ -204,10 +229,10 @@ describe("academic assignment", () => {
     const response = await save({ programId: "bsit" });
     expect(response.status).toBe(200);
     expect((await response.json()).requiresSignIn).toBe(true);
-    expect(state.membershipUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: { userId: "user-1", collegeId: "cit", roleNames: ["ADVISER"], grantedById: "admin" },
+    expect(state.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ userId: "user-1", collegeId: "cit", programId: "bsit", roleNames: ["ADVISER"], grantedById: "admin" }),
     }));
-    expect(state.membershipDelete).toHaveBeenCalledExactlyOnceWith({ where: { userId: "user-1", collegeId: "coa" } });
+    expect(state.removeMembership).toHaveBeenCalledExactlyOnceWith({ where: { userId: "user-1", collegeId: "coa" } });
     expect(state.update).toHaveBeenCalledWith(expect.objectContaining({
       data: { collegeId: "cit", programId: "bsit", sessionVersion: { increment: 1 } },
     }));
@@ -215,20 +240,20 @@ describe("academic assignment", () => {
 
   it("does not alter student memberships or invalidate student sessions", async () => {
     state.findUnique.mockResolvedValue({
-      id: "user-1", collegeId: "coa", programId: "bsa", memberships: [],
+      id: "user-1", email: "faculty@example.test", collegeId: "coa", programId: "bsa", memberships: [],
       roles: [{ role: { name: "RESEARCHER" } }], collegeMemberships: [],
     });
     const response = await save({ programId: "bsit" });
     expect(response.status).toBe(200);
     expect((await response.json()).requiresSignIn).toBe(false);
-    expect(state.membershipUpsert).not.toHaveBeenCalled();
-    expect(state.membershipDelete).not.toHaveBeenCalled();
+    expect(state.upsert).not.toHaveBeenCalled();
+    expect(state.removeMembership).not.toHaveBeenCalled();
     expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ data: { collegeId: "cit", programId: "bsit" } }));
   });
 
   it("repairs a previous home-only transfer through the same admin action", async () => {
     state.findUnique.mockResolvedValue({
-      id: "user-1", collegeId: "cit", programId: "bsit", memberships: [],
+      id: "user-1", email: "faculty@example.test", collegeId: "cit", programId: "bsit", memberships: [],
       roles: [{ role: { name: "ADVISER" } }],
       collegeMemberships: [{ collegeId: "coa", roleNames: ["ADVISER"] }],
     });
@@ -236,7 +261,7 @@ describe("academic assignment", () => {
     const response = await save({ programId: "bsit" });
     expect(response.status).toBe(200);
     expect((await response.json()).requiresSignIn).toBe(true);
-    expect(state.membershipDelete).toHaveBeenCalledWith({ where: { userId: "user-1", collegeId: "coa" } });
-    expect(state.membershipUpsert).toHaveBeenCalledWith(expect.objectContaining({ update: { roleNames: ["ADVISER"] } }));
+    expect(state.removeMembership).toHaveBeenCalledWith({ where: { userId: "user-1", collegeId: "coa" } });
+    expect(state.upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ roleNames: ["ADVISER"], programId: "bsit" }) }));
   });
 });

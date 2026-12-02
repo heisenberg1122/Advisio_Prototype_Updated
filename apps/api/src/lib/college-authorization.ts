@@ -10,10 +10,12 @@ export const FACULTY_COLLEGE_ROLES = [
 export const isCollegeRole = (role: string) =>
   (FACULTY_COLLEGE_ROLES as readonly string[]).includes(role);
 type College = { id: string; name: string; code: string; isActive?: boolean };
+type Program = { id: string; name: string; code: string; isActive?: boolean };
 type Account = {
   collegeId: string | null;
   programId: string | null;
   college?: College | null;
+  program?: Program | null;
   roles: {
     role: { name: string; permissions?: { permission: { key: string } }[] };
   }[];
@@ -21,6 +23,8 @@ type Account = {
     collegeId: string;
     roleNames: string[];
     college: College;
+    programId?: string | null;
+    program?: Program | null;
   }[];
 };
 
@@ -34,7 +38,7 @@ export function resolveCollegeAuthorization(
   );
   const available = new Map<
     string,
-    { college: College; roleNames: InstitutionalRole[] }
+    { college: College; program: Program | null; roleNames: InstitutionalRole[] }
   >();
   if (
     globalRoles.includes("RESEARCHER") &&
@@ -48,12 +52,15 @@ export function resolveCollegeAuthorization(
         code: "",
       },
       roleNames: ["RESEARCHER" as InstitutionalRole],
+      program: account.program || null,
     });
   }
   for (const membership of memberships) {
     const current = available.get(membership.collegeId);
     available.set(membership.collegeId, {
       college: membership.college,
+      program: membership.program?.isActive === false ? null : membership.program || current?.program ||
+        (membership.collegeId === account.collegeId ? account.program || null : null),
       roleNames: [
         ...new Set([
           ...(current?.roleNames || []),
@@ -93,7 +100,11 @@ export function resolveCollegeAuthorization(
   ) as InstitutionalRole[];
   return {
     collegeId,
-    programId: collegeId === account.collegeId ? account.programId : null,
+    programId: (() => {
+      const membership = memberships.find((item) => item.collegeId === collegeId);
+      if (membership?.program?.isActive === false) return null;
+      return membership?.programId || (collegeId === account.collegeId ? account.programId : null);
+    })(),
     roles,
     availableColleges: [...available.values()],
   };

@@ -832,6 +832,8 @@ router.get("/me", requireProfileAuth, (req: Request, res: Response) => {
     }
 
     const user: AuthenticatedProfile = res.locals.authenticatedProfile;
+    const membership = user.collegeMemberships.find((item) => item.collegeId === req.user!.collegeId);
+    const program = membership?.program || (req.user.collegeId === user.collegeId ? user.program : null);
 
     res.setHeader("Cache-Control", "no-store");
     res.json({
@@ -843,7 +845,7 @@ router.get("/me", requireProfileAuth, (req: Request, res: Response) => {
         middleName: user.middleName,
         lastName: user.lastName,
         college: req.user.collegeId === user.collegeId ? user.college : user.collegeMemberships.find((membership) => membership.collegeId === req.user!.collegeId)?.college || null,
-        program: req.user.collegeId === user.collegeId ? user.program : null,
+        program: program?.isActive === false ? null : program,
         primaryCollegeId: user.collegeId,
         collegeMemberships: res.locals.availableColleges,
         appearancePreference: user.appearancePreference,

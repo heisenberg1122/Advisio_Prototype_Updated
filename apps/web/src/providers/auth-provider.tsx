@@ -21,7 +21,7 @@ export interface UserProfile {
   roles: string[];
   permissions: string[];
   primaryCollegeId?: string | null;
-  collegeMemberships?: { college: { id: string; name: string; code: string }; roleNames: string[] }[];
+  collegeMemberships?: { college: { id: string; name: string; code: string }; program?: { id: string; name: string; code: string } | null; roleNames: string[] }[];
 }
 
 export interface AuthContextType {
@@ -131,12 +131,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener("focus", handleFocus);
     window.addEventListener("online", handleFocus);
     document.addEventListener("visibilitychange", handleFocus);
+    const interval = window.setInterval(() => {
+      if (!isOfflineSession && !isSwitchingCollege && navigator.onLine !== false) handleFocus();
+    }, 60_000);
     return () => {
+      window.clearInterval(interval);
       window.removeEventListener("focus", handleFocus);
       window.removeEventListener("online", handleFocus);
       document.removeEventListener("visibilitychange", handleFocus);
     };
-  }, [token]);
+  }, [token, isOfflineSession, isSwitchingCollege]);
 
   useEffect(() => {
     let cancelled = false;

@@ -31,7 +31,7 @@ declare global {
 }
 
 export type AuthenticatedProfile = Prisma.UserGetPayload<{
-  include: { college: true; collegeMemberships: { include: { college: true } }; program: true };
+  include: { college: true; collegeMemberships: { include: { college: true; program: true } }; program: true };
 }>;
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -71,7 +71,7 @@ async function authenticate(
       where: { id: decoded.userId },
       include: {
         college: true,
-        collegeMemberships: { include: { college: true } },
+        collegeMemberships: { include: { college: true, program: true } },
         program: includeProfile,
         roles: {
           include: {
@@ -194,7 +194,7 @@ export async function optionalAuth(
         where: { id: decoded.userId },
         include: {
           college: true,
-          collegeMemberships: { include: { college: true } },
+          collegeMemberships: { include: { college: true, program: true } },
           roles: {
             include: {
               role: {

@@ -15,6 +15,16 @@ vi.mock("@tanstack/react-query", () => ({
         ? {
             users: [
               {
+                id: "faculty", universityId: "FACULTY-USER", email: "faculty@example.test", firstName: "Faculty", lastName: "User", status: "ACTIVE",
+                roles: ["ADVISER", "PANELIST"].map((name) => ({ role: { id: name, name } })),
+                college: { id: "cit", name: "College of Information Technology", code: "CIT" },
+                program: { id: "bsit", name: "BS Information Technology", code: "BSIT" },
+                collegeMemberships: [
+                  { collegeId: "cit", college: { id: "cit", name: "College of Information Technology", code: "CIT" }, program: { id: "bsit", name: "BS Information Technology", code: "BSIT" }, roleNames: ["ADVISER"] },
+                  { collegeId: "coa", college: { id: "coa", name: "College of Accountancy", code: "COA" }, program: { id: "bsa", name: "BS Accountancy", code: "BSA" }, roleNames: ["PANELIST"] },
+                ],
+              },
+              {
                 id: "current",
                 universityId: "CURRENT-USER",
                 email: "current@example.com",
@@ -55,10 +65,11 @@ vi.mock("@tanstack/react-query", () => ({
             ],
           }
         : {
-            roles: [],
+            roles: ["RESEARCHER", "ADVISER", "PANELIST", "DEAN"].map((name) => ({ id: name, name })),
             colleges: [
               { id: "cit", name: "College of Information Technology", programs: [{ id: "bsit", name: "BS Information Technology" }] },
               { id: "cas", name: "College of Arts and Sciences", programs: [{ id: "bsbio", name: "BS Biology" }] },
+              { id: "coa", name: "College of Accountancy", programs: [{ id: "bsa", name: "BS Accountancy" }] },
             ],
           },
     isLoading: false,
@@ -68,6 +79,7 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("@/lib/api-client", () => ({
   apiClient: {
     post: vi.fn().mockResolvedValue({}),
+    put: vi.fn().mockResolvedValue({}),
     patch: vi.fn().mockResolvedValue({
       user: {
         college: { id: "cas", name: "College of Arts and Sciences" },
@@ -81,6 +93,34 @@ import { apiClient } from "@/lib/api-client";
 import { UserManagement } from "./UserManagement";
 
 describe("archived user views", () => {
+  it("edits roles and programs independently for each college and allows a verified additional college", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const button = (label: string) => [...document.querySelectorAll("button")].find((item) => (item.querySelector(".sr-only") ?? item).textContent?.trim() === label)!;
+    try {
+      await act(async () => root.render(<UserManagement />));
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="More actions for Faculty User"]')!.click());
+      await act(async () => button("Manage roles").click());
+      const college = container.querySelector<HTMLSelectElement>('[aria-label="College for roles"]')!;
+      const program = container.querySelector<HTMLSelectElement>('[aria-label="Program for roles"]')!;
+      expect(college.value).toBe("cit"); expect(program.value).toBe("bsit");
+      await act(async () => { college.value = "coa"; college.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(program.value).toBe("bsa");
+      const checkbox = (text: string) => [...container.querySelectorAll("label")].find((label) => label.textContent?.includes(text))!.querySelector<HTMLInputElement>("input")!;
+      expect(checkbox("Panelist").checked).toBe(true); expect(checkbox("Adviser").checked).toBe(false);
+      await act(async () => { college.value = "cas"; college.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(program.value).toBe("");
+      await act(async () => { program.value = "bsbio"; program.dispatchEvent(new Event("change", { bubbles: true })); checkbox("Dean").click(); checkbox("I verified this person").click(); });
+      const note = container.querySelector<HTMLTextAreaElement>("#verification-note")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Verified faculty appointment for the new college.");
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => button("Save verified roles").click());
+      expect(apiClient.put).toHaveBeenCalledWith("/api/users/faculty/roles", { collegeId: "cas", programId: "bsbio", roleNames: ["DEAN"], verificationConfirmed: true, verificationNote: "Verified faculty appointment for the new college." });
+    } finally { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); }
+  });
   it("keeps archived accounts out of the current list and offers both pending decisions", () => {
     const html = renderToStaticMarkup(<UserManagement />);
     expect(html).toContain("CURRENT-USER");

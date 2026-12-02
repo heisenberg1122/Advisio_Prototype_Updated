@@ -10,7 +10,7 @@ import { getCollegeScope } from "../lib/college-scope.js";
 import { requestPasswordRecovery } from "../services/password-recovery.service.js";
 import { recoveryRateLimit } from "../middleware/recovery-rate-limit.js";
 import { collegeUserWhere, isCollegeRole } from "../lib/college-authorization.js";
-import { syncFacultyCollegeAssignment } from "../services/faculty-college-assignment.js";
+import { planFacultyCollegeTransfer } from "../lib/academic-assignment.js";
 
 const router = Router();
 const CAPACITY_MANAGER_ROLES = new Set(["DEAN", "SYSTEM_ADMIN"]);
@@ -75,7 +75,7 @@ router.get(
           isAcceptingAdvisees: true,
           college: true,
           collegeId: true,
-          collegeMemberships: { where: scope.kind === "college" ? { collegeId: scope.collegeId } : {}, include: { college: true } },
+          collegeMemberships: { where: scope.kind === "college" ? { collegeId: scope.collegeId } : {}, include: { college: true, program: true } },
           program: true,
           roles: {
             include: {
@@ -335,7 +335,7 @@ router.put(
       const verificationNote = String(req.body.verificationNote || "").trim();
       const validRoles = Object.values(InstitutionalRole);
 
-      if (!req.body.verificationConfirmed || verificationNote.length < 10) {
+      if (req.body.verificationConfirmed !== true || verificationNote.length < 10) {
         res.status(400).json({ error: "Role eligibility must be verified, with a verification note of at least 10 characters" });
         return;
       }
@@ -343,19 +343,36 @@ router.put(
         res.status(400).json({ error: "At least one valid institutional role is required" });
         return;
       }
+      if (!Array.isArray(req.body.roleNames)) return void res.status(400).json({ error: "Provide the roles to assign in this college." });
       const result = await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(72401801)`;
-        const target = await tx.user.findUnique({ where: { id }, include: { roles: { include: { role: true } } } });
-        if (!target) throw new Error("User not found");
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${target.email.toLowerCase()}))`;
+        const identity = await tx.user.findUnique({ where: { id }, select: { email: true } });
+        if (!identity) throw new Error("User not found");
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identity.email.toLowerCase()}))`;
+        const target = await tx.user.findUniqueOrThrow({ where: { id }, include: { roles: { include: { role: true } } } });
         const oldRoleNames = target.roles.map((item) => item.role.name);
         const collegeId = req.body.collegeId || target.collegeId;
         if (collegeId && !/^[0-9a-f-]{36}$/i.test(collegeId)) throw new Error("A valid college is required");
         const membership = collegeId ? await tx.collegeMembership.findUnique({ where: { userId_collegeId: { userId: id, collegeId } } }) : null;
         const facultyRoles = roleNames.filter(isCollegeRole);
-        if (facultyRoles.some((role) => !membership?.roleNames.includes(role))) throw new Error("Add faculty access through an invitation that the account owner accepts.");
+        if (facultyRoles.length && !collegeId) throw new Error("Select an active college for faculty roles.");
+        if (facultyRoles.length && !await tx.college.findFirst({ where: { id: collegeId!, isActive: true }, select: { id: true } })) {
+          throw new Error("Select an active college for faculty roles.");
+        }
+        const programProvided = req.body.programId !== undefined;
+        const programId = programProvided ? req.body.programId : membership?.programId || (collegeId === target.collegeId ? target.programId : null);
+        if (programId !== null && programId !== undefined && (typeof programId !== "string" || !programId || !collegeId)) {
+          throw Object.assign(new Error("Select an active program in this college."), { statusCode: 400 });
+        }
+        if (programId && !await tx.program.findFirst({ where: { id: programId, collegeId: collegeId!, isActive: true }, select: { id: true } })) {
+          throw Object.assign(new Error("Select an active program in this college."), { statusCode: 400 });
+        }
         if (collegeId) {
-          if (facultyRoles.length) await tx.collegeMembership.update({ where: { userId_collegeId: { userId: id, collegeId } }, data: { roleNames: facultyRoles } });
+          if (facultyRoles.length) await tx.collegeMembership.upsert({
+            where: { userId_collegeId: { userId: id, collegeId } },
+            create: { userId: id, collegeId, roleNames: facultyRoles, programId: programId || null, grantedById: req.user!.id },
+            update: { roleNames: facultyRoles, programId: programId || null, grantedById: req.user!.id },
+          });
           else await tx.collegeMembership.deleteMany({ where: { userId: id, collegeId } });
         }
         const memberships = await tx.collegeMembership.findMany({ where: { userId: id } });
@@ -375,33 +392,37 @@ router.put(
         await tx.userRole.createMany({
           data: roles.map((role) => ({ userId: id, roleId: role.id, grantedBy: req.user!.id })),
         });
+        await tx.user.update({ where: { id }, data: {
+          sessionVersion: { increment: 1 },
+          ...(programProvided && collegeId === target.collegeId ? { programId: programId || null } : {}),
+        } });
         await tx.auditLog.create({
           data: {
             userId: req.user!.id,
             action: AuditAction.ROLE_CHANGE,
             entityType: "USER",
             entityId: id,
-            oldValues: { roles: oldRoleNames },
-            newValues: { roles: finalRoles, collegeId, collegeRoles: facultyRoles, verificationNote },
+            oldValues: { roles: oldRoleNames, collegeMembership: membership ? { collegeId: membership.collegeId, programId: membership.programId, roleNames: membership.roleNames } : null },
+            newValues: { roles: finalRoles, collegeId, programId: programId || null, collegeRoles: facultyRoles, verificationNote },
             ipAddress: req.ip,
             userAgent: req.get("user-agent") || null,
           },
         });
         return tx.user.findUnique({
           where: { id },
-          select: { id: true, universityId: true, roles: { include: { role: true } } },
+          select: { id: true, universityId: true, roles: { include: { role: true } }, collegeMemberships: { include: { college: true, program: true } } },
         });
       });
 
       res.json({ message: "Verified roles updated successfully", user: result });
     } catch (error: any) {
       const message = error.message || "Failed to update roles";
-      res.status(message.includes("last active") ? 409 : message === "User not found" ? 404 : message.includes("invitation") || message.includes("college") || message.includes("at least one") ? 400 : 500).json({ error: message });
+      res.status(error.statusCode || (message.includes("last active") ? 409 : message === "User not found" ? 404 : message.includes("college") || message.includes("at least one") ? 400 : 500)).json({ error: message });
     }
   }
 );
 
-// PATCH /api/users/:id/college — update the home college and academic program.
+// PATCH /api/users/:id/college — transfer academic assignment and its existing faculty access.
 router.patch(
   "/:id/college",
   requireAuth,
@@ -441,48 +462,74 @@ router.patch(
         }
       }
 
-      const target = await prisma.user.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          universityId: true,
-          collegeId: true,
-          programId: true,
-          roles: { select: { role: { select: { name: true } } } },
-          collegeMemberships: { select: { collegeId: true, roleNames: true } },
-          memberships: { where: { leftAt: null }, select: { research: { select: { collegeId: true, title: true } } } },
-        },
-      });
-      if (!target) {
-        res.status(404).json({ error: "User not found." });
-        return;
-      }
-
-      const conflictingProjects = target.collegeId === collegeId
-        ? []
-        : target.memberships.filter((membership) => membership.research.collegeId !== collegeId);
-      if (conflictingProjects.length) {
-        res.status(409).json({
-          error: "This user still has active research assignments in another college. Resolve those assignments before transferring the account.",
-          conflicts: conflictingProjects.map((membership) => membership.research.title),
+      const result = await prisma.$transaction(async (tx) => {
+        // Serialize with role edits and invitation acceptance for this account.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(72401801)`;
+        const identity = await tx.user.findUnique({ where: { id }, select: { email: true } });
+        if (!identity) throw Object.assign(new Error("User not found."), { statusCode: 404 });
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identity.email.toLowerCase()}))`;
+        const target = await tx.user.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            universityId: true,
+            collegeId: true,
+            programId: true,
+            roles: { select: { role: { select: { name: true } } } },
+            memberships: { where: { leftAt: null }, select: { research: { select: { collegeId: true, title: true } } } },
+            collegeMemberships: { select: { collegeId: true, programId: true, roleNames: true } },
+          },
         });
-        return;
-      }
-
-      const updated = await prisma.$transaction(async (tx) => {
+        if (!target) {
+          throw Object.assign(new Error("User not found."), { statusCode: 404 });
+        }
+        let previousCollegeId: string | null = null;
+        if (target.collegeId && !target.collegeMemberships.some((membership) => membership.collegeId === target.collegeId)) {
+          const previous = await tx.auditLog.findFirst({
+            where: {
+              entityType: "USER_COLLEGE_ASSIGNMENT", entityId: id,
+              newValues: { path: ["collegeId"], equals: target.collegeId },
+              oldValues: { path: ["collegeId"], not: target.collegeId },
+            },
+            orderBy: { createdAt: "desc" }, select: { oldValues: true },
+          });
+          const old = previous?.oldValues;
+          if (old && typeof old === "object" && !Array.isArray(old) && typeof old.collegeId === "string") previousCollegeId = old.collegeId;
+        }
+        const transfer = planFacultyCollegeTransfer({
+          currentCollegeId: target.collegeId,
+          nextCollegeId: collegeId,
+          memberships: target.collegeMemberships,
+          previousCollegeId,
+          transferExistingFacultyAccess: req.body.transferFacultyAccess === true,
+        });
+        const conflictingProjects = target.collegeId === collegeId && !transfer
+          ? []
+          : target.memberships.filter((membership) => membership.research.collegeId !== collegeId);
+        if (conflictingProjects.length) {
+          throw Object.assign(new Error("This user still has active research assignments in another college. Resolve those assignments before transferring the account."), {
+            statusCode: 409, conflicts: conflictingProjects.map((membership) => membership.research.title),
+          });
+        }
+        const destination = target.collegeMemberships.find((membership) => membership.collegeId === collegeId);
         const nextProgramId = programId === undefined
-          ? target.collegeId === collegeId ? target.programId : null
+          ? target.collegeId === collegeId ? target.programId : destination?.programId || null
           : programId;
-        const membershipChanged = await syncFacultyCollegeAssignment(tx, target, collegeId, req.user!.id);
-        const facultyAssignmentChanged = target.roles.some(({ role }) => isCollegeRole(role.name)) &&
-          (membershipChanged || target.collegeId !== collegeId || target.programId !== nextProgramId);
+        const hasFacultyAccess = target.collegeMemberships.some((membership) => membership.roleNames.some(isCollegeRole)) || target.roles?.some(({ role }) => isCollegeRole(role.name));
+        const reauthenticationRequired = Boolean(transfer) || Boolean(hasFacultyAccess && (target.collegeId !== collegeId || target.programId !== nextProgramId));
+        if (transfer) {
+          await tx.collegeMembership.upsert({
+            where: { userId_collegeId: { userId: id, collegeId: transfer.toCollegeId } },
+            create: { userId: id, collegeId: transfer.toCollegeId, roleNames: transfer.destinationRoles, programId: nextProgramId, grantedById: req.user!.id },
+            update: { roleNames: transfer.destinationRoles, programId: nextProgramId, grantedById: req.user!.id },
+          });
+          await tx.collegeMembership.deleteMany({ where: { userId: id, collegeId: transfer.fromCollegeId } });
+        } else if (collegeId) {
+          await tx.collegeMembership.updateMany({ where: { userId: id, collegeId }, data: { programId: nextProgramId } });
+        }
         const user = await tx.user.update({
           where: { id },
-          data: {
-            collegeId, programId: nextProgramId,
-            // Revoke stale active-college tokens; the next sign-in uses the new assignment.
-            ...(facultyAssignmentChanged ? { sessionVersion: { increment: 1 } } : {}),
-          },
+          data: { collegeId, programId: nextProgramId, ...(reauthenticationRequired ? { sessionVersion: { increment: 1 } } : {}) },
           select: {
             id: true,
             universityId: true,
@@ -496,18 +543,18 @@ router.patch(
             action: AuditAction.UPDATE,
             entityType: "USER_COLLEGE_ASSIGNMENT",
             entityId: id,
-            oldValues: { collegeId: target.collegeId, programId: target.programId },
-            newValues: { collegeId, programId: nextProgramId, reason },
+            oldValues: { collegeId: target.collegeId, programId: target.programId, ...(transfer ? { facultyCollegeMemberships: target.collegeMemberships } : {}) },
+            newValues: { collegeId, programId: nextProgramId, reason, ...(transfer ? { facultyTransfer: transfer } : {}) },
             ipAddress: req.ip,
             userAgent: req.get("user-agent") || null,
           },
         });
-        return { user, requiresSignIn: facultyAssignmentChanged };
+        return { user, requiresSignIn: reauthenticationRequired, reauthenticationRequired, facultyAccessTransferred: Boolean(transfer) };
       });
 
-      res.json({ message: "Academic assignment saved.", ...updated });
+      res.json({ message: "Academic assignment saved.", ...result });
     } catch (error: any) {
-      res.status(error.statusCode || 500).json({ error: error.message || "Failed to update academic assignment" });
+      res.status(error.statusCode || 500).json({ error: error.message || "Failed to update academic assignment", ...(error.conflicts ? { conflicts: error.conflicts } : {}) });
     }
   },
 );

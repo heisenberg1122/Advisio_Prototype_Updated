@@ -31,7 +31,7 @@ function SessionQueries({ children }: { children: ReactNode }) {
   const { user, isSwitchingCollege } = useAuth();
   const { pathname } = useLocation();
   const panel = pathname.split("/")[1] || "public";
-  const scope = `${user?.id || "anonymous"}:${user?.college?.id || "unassigned"}:${(user?.roles || []).join(",")}:${panel}`;
+  const scope = `${user?.id || "anonymous"}:${user?.college?.id || "unassigned"}:${user?.program?.id || "unassigned"}:${(user?.roles || []).join(",")}:${panel}`;
   const queryClient = useMemo(() => makeQueryClient(), [scope]);
   const previousClient = useRef(queryClient);
   useEffect(() => {
