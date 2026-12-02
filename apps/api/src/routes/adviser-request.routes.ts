@@ -178,6 +178,8 @@ router.post("/", requireAuth, async (req: Request, res: Response) => {
       return void res.status(409).json({ error: "Complete the preceding milestone before requesting an adviser." });
     const request = await prisma.$transaction(
       async (tx) => {
+        const pendingChange = await tx.adviserChangeRequest.findFirst({ where: { researchId, status: "PENDING" }, select: { id: true } });
+        if (pendingChange) throw Object.assign(new Error("Your coordinator is arranging adviser reassignment. Wait for their decision."), { statusCode: 409 });
         if (project.workflowInstance && !(await hasActiveWorkflowEnrollment(req.user!.id, project.workflowInstance.workflowId, tx)))
           throw Object.assign(new Error("Your workflow enrollment is no longer active."), { statusCode: 403 });
         if (adviserMilestone) await assertMilestoneCondition(tx, researchId, adviserMilestone.id);
@@ -376,6 +378,8 @@ router.patch(
       const request = await prisma.$transaction(
         async (tx) => {
           if (accepted) {
+            const pendingChange = await tx.adviserChangeRequest.findFirst({ where: { researchId: existing.researchId, status: "PENDING" }, select: { id: true } });
+            if (pendingChange) throw Object.assign(new Error("The coordinator must complete the pending adviser reassignment first."), { statusCode: 409 });
             const assignedAdviser = await tx.researchMember.findFirst({
               where: {
                 researchId: existing.researchId,
@@ -503,7 +507,7 @@ router.patch(
         return void res
           .status(409)
           .json({ error: "This group already has an adviser" });
-      res.status(500).json({
+      res.status(error.statusCode || 500).json({
         error: error.message || "Failed to respond to adviser request",
       });
     }

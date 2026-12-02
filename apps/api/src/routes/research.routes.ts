@@ -1,8 +1,8 @@
+import { createAdviserChange } from "../services/adviser-change.service.js";
 import { removeResearcherMembership, transferResearchLeadership } from "../services/group-membership.service.js";
 import { inviteTeamMember, queueTeamJoined } from "../services/team-email.service.js";
 import { assignResearchMember } from "../services/member-assignment.service.js";
 import { resolveRegistrationWorkflow } from "../services/registration-workflow.service.js";
-import { cancelWithdrawnAdviserConsultations } from "../services/consultation-lifecycle.service.js";
 import { jsonSafe } from "../lib/json-response.js";
 import { Router, Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
@@ -1692,126 +1692,19 @@ router.post(
   },
 );
 
-// POST /api/research/:id/adviser-withdrawal
-// Preserve the assignment history while releasing an active adviser from a group.
-router.post(
-  "/:id/adviser-withdrawal",
-  requireAuth,
-  async (req: Request, res: Response) => {
-    try {
-      if (!req.user)
-        return void res.status(401).json({ error: "Unauthorized" });
-      const researchId = req.params.id as string;
-      const { reason, note } = req.body as { reason?: string; note?: string };
-      const allowedReasons = [
-        "GROUP_REQUESTED_CHANGE",
-        "OUTSIDE_EXPERTISE",
-        "WORKLOAD_AVAILABILITY",
-        "GROUP_INACTIVE",
-        "PROJECT_DISCONTINUED",
-        "STUDENT_WITHDREW",
-        "OTHER",
-      ];
-      if (!reason || !allowedReasons.includes(reason))
-        return void res
-          .status(400)
-          .json({ error: "Select a valid withdrawal reason." });
-      if (!note || note.trim().length < 10)
-        return void res
-          .status(400)
-          .json({ error: "A note of at least 10 characters is required." });
-
-      const project = await prisma.researchProject.findUnique({
-        where: { id: researchId },
-        include: {
-          members: {
-            where: { leftAt: null },
-            include: {
-              user: { select: { id: true, firstName: true, lastName: true } },
-            },
-          },
-        },
-      });
-      if (!project)
-        return void res
-          .status(404)
-          .json({ error: "Research group not found." });
-      if (!req.user.roles.includes("ADVISER") || project.collegeId !== req.user.collegeId)
-        return void res
-          .status(403)
-          .json({ error: "Only the assigned adviser in the active college can withdraw." });
-      const adviserMembership = project.members.find(
-        (member) =>
-          member.userId === req.user!.id && member.projectRole === "ADVISER",
-      );
-      if (!adviserMembership)
-        return void res
-          .status(403)
-          .json({ error: "You are not the active adviser for this group." });
-
-      const adviserName =
-        `${req.user.firstName || "Faculty"} ${req.user.lastName || "Adviser"}`.trim();
-      const groupRecipients = project.members
-        .filter((member) => member.projectRole !== "ADVISER")
-        .map((member) => ({ recipientId: member.userId, audience: member.projectRole === "PANELIST" ? "panelist" : member.projectRole === "COORDINATOR" ? "coordinator" : "researcher" }));
-      const coordinators = await prisma.user.findMany({
-        where: {
-          collegeId: project.collegeId,
-          roles: { some: { role: { name: "RESEARCH_COORDINATOR" } } },
-          status: "ACTIVE",
-        },
-        select: { id: true },
-      });
-      const recipients = [...new Map([
-        ...groupRecipients,
-        ...coordinators.map((coordinator) => ({ recipientId: coordinator.id, audience: "coordinator" })),
-      ].map((delivery) => [`${delivery.recipientId}:${delivery.audience}`, delivery])).values()];
-
-      const result = await prisma.$transaction(async (tx) => {
-        const membership = await tx.researchMember.update({
-          where: { id: adviserMembership.id },
-          data: { leftAt: new Date() },
-        });
-        const cancelledConsultations = await cancelWithdrawnAdviserConsultations(tx, researchId, req.user!.id);
-        if (recipients.length) {
-          await tx.notification.createMany({
-            data: recipients.map(({ recipientId, audience }) => ({ audience, recipientId,
-              type: "WORKFLOW_CHANGED" as const,
-              title: "Research group needs an adviser",
-              message: `${adviserName} withdrew as adviser for “${project.title}”. Reason: ${reason.replace(/_/g, " ").toLowerCase()}. Note: ${note.trim()}`,
-              entityType: "ResearchProject",
-              entityId: project.id,
-            })),
-          });
-        }
-        await tx.auditLog.create({
-          data: {
-            userId: req.user!.id,
-            action: "UPDATE",
-            entityType: "ResearchMember",
-            entityId: adviserMembership.id,
-            oldValues: { projectRole: "ADVISER", leftAt: null },
-            newValues: {
-              projectRole: "ADVISER",
-              leftAt: membership.leftAt,
-              withdrawalReason: reason,
-              withdrawalNote: note.trim(),
-            },
-          },
-        });
-        return {
-          membership,
-          cancelledConsultations,
-        };
-      });
-
-      res.json({ ...result, groupStatus: "NEEDS_ADVISER" });
-    } catch (error: any) {
-      res.status(500).json({
-        error: error.message || "Failed to withdraw from the research group.",
-      });
-    }
-  },
-);
+// Keep the established endpoint while routing withdrawals through coordinator reassignment.
+router.post("/:id/adviser-withdrawal", requireAuth, async (req, res) => {
+  try {
+    const allowedReasons = ["GROUP_REQUESTED_CHANGE", "OUTSIDE_EXPERTISE", "WORKLOAD_AVAILABILITY", "GROUP_INACTIVE", "PROJECT_DISCONTINUED", "STUDENT_WITHDREW", "OTHER"];
+    const { reason, note } = req.body || {};
+    if (!allowedReasons.includes(reason) || typeof note !== "string" || note.trim().length < 10 || note.length > 1500)
+      return void res.status(400).json({ error: "Select a reason and provide a note between 10 and 1500 characters." });
+    const request = await createAdviserChange(req.user!, String(req.params.id), reason.replace(/_/g, " ") + ": " + note.trim(), true);
+    res.json({ request, groupStatus: "NEEDS_ADVISER" });
+  } catch (error: any) {
+    const conflict = ["P2002", "P2034"].includes(error.code);
+    res.status(conflict ? 409 : error.statusCode || 500).json({ error: conflict ? "The assignment changed. Refresh and try again." : error.statusCode ? error.message : "Unable to end the advising assignment." });
+  }
+});
 
 export default router;

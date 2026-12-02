@@ -84,6 +84,8 @@ export async function assignResearchMember(
       )
         fail("The coordinator must own the project's workflow.");
       if (projectRole === "ADVISER") {
+        const pendingChange = await tx.adviserChangeRequest.findFirst({ where: { researchId, status: "PENDING" }, select: { id: true } });
+        if (pendingChange) fail("Use the adviser reassignment review to resolve the pending change.", 409);
         if (target.collegeId === project.collegeId && target.programId && target.programId !== project.programId)
           fail("The adviser must belong to the project's program.");
         const other = await tx.researchMember.findFirst({

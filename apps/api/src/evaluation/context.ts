@@ -27,6 +27,7 @@ export function evaluationModelWhere(model: string) {
       "RevisionResponse",
       "ReviewerAssignment",
       "AdviserRequest",
+      "AdviserChangeRequest",
       "Consultation",
       "WorkflowInstance",
       "DefenseSession",

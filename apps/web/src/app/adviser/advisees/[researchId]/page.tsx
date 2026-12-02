@@ -1,3 +1,4 @@
+import { EndAdvisingAssignment } from "@/components/workflow/AdviserChanges";
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -417,6 +418,8 @@ export default function AdviserResearchGroupWorkspacePage() {
           </div>
         </div>
       </header>
+
+      {adviserMembership && !["ARCHIVED", "COMPLETED"].includes(project.status) && <div className="flex justify-end"><EndAdvisingAssignment researchId={String(researchId)} onEnded={() => router.push("/adviser/dashboard?tab=advisees")} /></div>}
 
       <nav aria-label="Research workspace sections" className="sticky top-16 z-20 overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/95 p-1.5 shadow-[var(--shadow-card-soft)] backdrop-blur">
         <div className="flex min-w-max gap-1" role="tablist" data-guide="adviser-group-sections">

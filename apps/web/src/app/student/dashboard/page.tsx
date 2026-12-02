@@ -1,3 +1,4 @@
+import { StudentAdviserChange } from "@/components/workflow/AdviserChanges";
 import { defenseCompletion, latestFinalDefense } from "@/lib/defense-completion";
 import { ViewDefenseCertificate } from "@/components/defense/ViewDefenseCertificate";
 import { OverviewDefenseResult, OverviewGettingStarted } from "@/components/dashboards/student/overview/ResearchCommandCenter";
@@ -248,6 +249,13 @@ function StudentDashboardContent() {
     refetchInterval: 10000,
   });
   const adviserRequests = adviserRequestData?.requests || [];
+  const { data: adviserChanges } = useQuery({
+    queryKey: ["adviser-changes", activeProject?.id],
+    queryFn: () => apiClient.get<{ requests: { status: string }[] }>(`/api/adviser-changes?researchId=${activeProject.id}`),
+    enabled: Boolean(activeProject?.id),
+    refetchInterval: 10000,
+  });
+  const pendingAdviserChange = adviserChanges?.requests.some(request => request.status === "PENDING");
   const pendingAdviserRequest = adviserRequests.find(
     (request: any) =>
       request.researchId === activeProject?.id && request.status === "PENDING",
@@ -1730,7 +1738,7 @@ function StudentDashboardContent() {
                             )}
                           </div>
 
-                          {isGroupLeader && !activeAdviserMembership && (
+                          {isGroupLeader && !activeAdviserMembership && !pendingAdviserChange && (
                             <div className="flex shrink-0 flex-wrap gap-2">
                               {pendingAdviserRequest ? (
                                 <button onClick={cancelAdviserRequest} disabled={adviserCancelPending} className="rounded-xl border border-rose-300 bg-white px-4 py-2 text-sm font-extrabold text-rose-700 disabled:opacity-50">
@@ -1744,6 +1752,7 @@ function StudentDashboardContent() {
                             </div>
                           )}
                         </div>
+                        <StudentAdviserChange key={activeProject.id} researchId={activeProject.id} canRequest={isGroupLeader && !["COMPLETED", "ARCHIVED"].includes(activeProject.status)} hasAdviser={Boolean(activeAdviserMembership)} />
                       </div>}
                     titleHistory={<div className="mt-4">{isGroupLeader && activeProject.status === "REJECTED" && <button type="button" onClick={() => setGroupAction({ type: "delete" })} className="mb-3 min-h-11 text-sm font-semibold text-rose-700 dark:text-rose-300 hover:underline">Delete rejected project</button>}{Array.isArray(activeProject.titleRevisions) && activeProject.titleRevisions.length > 0 && (
                         <details className="rounded-xl border border-slate-200 p-4"><summary className="cursor-pointer text-sm font-extrabold text-[#102f49]">Title revision history ({activeProject.titleRevisions.length})</summary><div className="mt-3 space-y-2">{activeProject.titleRevisions.map((revision: any) => <div key={revision.id} className="rounded-lg bg-slate-50 p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-[#102f49]">{revision.proposedTitle}</strong><span className="rounded-full bg-white px-2 py-1 text-xs font-bold text-slate-600">{revision.status}</span></div><p className="mt-1 text-slate-500">Previous: {revision.previousTitle}</p>{revision.reason && <p className="mt-1 text-slate-600">Reason: {revision.reason}</p>}<p className="mt-1 text-base text-slate-400">{new Date(revision.createdAt).toLocaleString()}</p></div>)}</div></details>

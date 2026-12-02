@@ -595,6 +595,10 @@ model User {
   consultationParticipants  ConsultationParticipant[]
   adviserRequestsReceived   AdviserRequest[]           @relation("RequestedAdviser")
   adviserRequestsCreated    AdviserRequest[]           @relation("AdviserRequestCreator")
+  adviserChangesRequested  AdviserChangeRequest[] @relation("AdviserChangeRequester")
+  adviserChangesPrevious   AdviserChangeRequest[] @relation("AdviserChangePrevious")
+  adviserChangesReplacement AdviserChangeRequest[] @relation("AdviserChangeReplacement")
+  adviserChangesReviewed   AdviserChangeRequest[] @relation("AdviserChangeReviewer")
   taskSubmissions           TaskSubmission[]           @relation("TaskSubmissionSubmitter")
   taskSubmissionAttempts    TaskSubmissionAttempt[]    @relation("TaskSubmissionAttemptSubmitter")
   submittedDocumentVersions DocumentVersion[]          @relation("DocumentVersionSubmitter")
@@ -868,6 +872,7 @@ model ResearchProject {
   consultations          Consultation[]
   certificates           Certificate[]
   adviserRequests        AdviserRequest[]
+  adviserChangeRequests  AdviserChangeRequest[]
   taskSubmissions        TaskSubmission[]
   revisionResponses      RevisionResponse[]
   taskSubmissionAttempts TaskSubmissionAttempt[]
@@ -955,6 +960,28 @@ model AdviserRequest {
   @@index([requestFormDocumentId])
   @@index([workflowStageId, status])
   @@map("adviser_requests")
+}
+
+model AdviserChangeRequest {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  researchId String @map("research_id") @db.Uuid
+  adviserId String @map("adviser_id") @db.Uuid
+  requestedById String @map("requested_by_id") @db.Uuid
+  replacementId String? @map("replacement_id") @db.Uuid
+  reviewedById String? @map("reviewed_by_id") @db.Uuid
+  kind String @db.VarChar(32)
+  status String @default("PENDING") @db.VarChar(16)
+  reason String @db.Text
+  responseNote String? @map("response_note") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  reviewedAt DateTime? @map("reviewed_at")
+  research ResearchProject @relation(fields: [researchId], references: [id], onDelete: Cascade)
+  adviser User @relation("AdviserChangePrevious", fields: [adviserId], references: [id], onDelete: Restrict)
+  requestedBy User @relation("AdviserChangeRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  replacement User? @relation("AdviserChangeReplacement", fields: [replacementId], references: [id], onDelete: Restrict)
+  reviewedBy User? @relation("AdviserChangeReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  @@index([researchId, status])
+  @@map("adviser_change_requests")
 }
 
 model ResearchMember {

@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   document: { findFirst: vi.fn() },
   workflowEnrollment: { findFirst: vi.fn() },
   workflowStage: { findFirst: vi.fn(), findUnique: vi.fn() },
+  adviserChangeRequest: { findFirst: vi.fn() },
   adviserRequest: {
     findFirst: vi.fn(),
     findUnique: vi.fn(),
@@ -110,6 +111,7 @@ describe("adviser milestone request authorization and synchronization", () => {
     db.workflowStage.findUnique.mockResolvedValue({ requiredMilestoneId: null });
     mocks.countActiveAdviseeGroups.mockResolvedValue(0);
     db.adviserRequest.findFirst.mockResolvedValue(null);
+    db.adviserChangeRequest.findFirst.mockResolvedValue(null);
     db.adviserRequest.upsert.mockResolvedValue({ id: "request" });
     db.notification.create.mockResolvedValue({ id: "notification" });
   });
@@ -120,6 +122,20 @@ describe("adviser milestone request authorization and synchronization", () => {
     expect(response.statusCode).toBe(201);
     expect(mocks.startWorkflowParticipation).toHaveBeenCalledWith({ user: leader, workflowId: "workflow", workspaceId: undefined });
     expect(db.adviserRequest.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ researchId: "working-record" }) }));
+  });
+  it("blocks a new adviser request while coordinator reassignment is pending", async () => {
+    db.adviserChangeRequest.findFirst.mockResolvedValue({ id: "change" });
+    const response = await request("/", "post", { body: { researchId: "project", adviserId: "adviser" } });
+    expect(response.statusCode).toBe(409);
+    expect(db.adviserRequest.upsert).not.toHaveBeenCalled();
+  });
+  it("blocks accepting a request that would bypass coordinator reassignment", async () => {
+    db.adviserChangeRequest.findFirst.mockResolvedValue({ id: "change" });
+    db.adviserRequest.findUnique.mockResolvedValue({ id: "request", researchId: "project", adviserId: "adviser", status: "PENDING" });
+    const response = await request("/:id/respond", "patch", { user: adviserUser, body: { decision: "accept" } });
+    expect(response.statusCode).toBe(409);
+    expect(db.researchMember.upsert).not.toHaveBeenCalled();
+    expect(mocks.synchronizeAdviserMilestone).not.toHaveBeenCalled();
   });
   it("does not allow workflow startup to restore revoked enrollment", async () => {
     mocks.startWorkflowParticipation.mockRejectedValue(Object.assign(new Error("Enrollment removed"), { statusCode: 403 }));

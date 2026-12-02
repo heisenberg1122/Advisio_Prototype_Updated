@@ -1,3 +1,4 @@
+import { CoordinatorAdviserChanges } from "@/components/workflow/AdviserChanges";
 import { defenseCompletion, latestFinalDefense } from "@/lib/defense-completion";
 import { TitleProposalReviewModal, type TitleProposalReviewTarget } from "@/components/professor/TitleProposalReviewModal";
 import { WorkflowMilestoneActions } from "@/components/professor/WorkflowMilestoneActions";
@@ -4789,6 +4790,8 @@ function ProfessorDashboardContent() {
                 }}
               />
             ) : (
+              <>
+              {user?.roles.includes("RESEARCH_COORDINATOR") && <CoordinatorAdviserChanges />}
               <CoordinatorProjects
                 projects={registeredProjects}
                 search={monitoringSearch}
@@ -4822,6 +4825,7 @@ function ProfessorDashboardContent() {
                   ) : null
                 }
               />
+              </>
             ),
             builder: (
               <div data-tour="workflow-structure" className="professor-workflow rs mx-auto w-full max-w-[1360px]">

@@ -1,3 +1,4 @@
+import adviserChangeRoutes from "./routes/adviser-change.routes.js";
 import "./config/env.js";
 import express from "express";
 import cors from "cors";
@@ -108,6 +109,7 @@ app.use("/api", deanMonitoringRoutes);
 app.use("/api/consultations", consultationRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/adviser-requests", adviserRequestRoutes);
+app.use("/api/adviser-changes", adviserChangeRoutes);
 app.use("/api/chats", chatRoutes);
 app.use("/api/researcher-assistant", researcherAssistantRoutes);
 app.use("/api/realtime", realtimeRoutes);
