@@ -1,4 +1,4 @@
-export type ProjectOption = { id: string };
+export type ProjectOption = { id: string; participationMode?: "SOLO" | "GROUP" | null };
 
 export type ProjectResolution<T extends ProjectOption> = {
   project: T | null;

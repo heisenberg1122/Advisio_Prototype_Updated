@@ -51,6 +51,7 @@ import { MilestoneDetails, RecordedActivity } from "@/components/dashboards/stud
 import { getOrderedWorkflowStages } from "@/lib/workflow-progress";
 import { useNotifications as useStudentNotifications } from "@/hooks/use-student";
 import { useActiveProject } from "@/providers/active-project-provider";
+import { isSoloResearch, researchProjectLabel } from "@/lib/research-participation";
 
 function StudentDashboardContent() {
   const router = useRouter();
@@ -143,6 +144,15 @@ function StudentDashboardContent() {
 
   const projectSelection = useActiveProject(researchData?.projects || []);
   const activeProject = projectSelection.project;
+  const isSoloProject = isSoloResearch(activeProject || (!researchData?.projects?.length ? activeWorkspace : null));
+  useEffect(() => {
+    if (!isSoloProject) return;
+    if (["group-chats", "chat"].includes(activeTab)) {
+      router.replace(projectSelection.projectHref("/student/inbox"));
+    } else if (activeTab === "group" && projectSection === "my-group") {
+      router.replace(projectSelection.projectHref("/student/dashboard?tab=group"));
+    }
+  }, [isSoloProject, activeTab, projectSection, projectSelection.activeProjectId]);
   useEffect(() => {
     if (!activeProject?.id) return;
     const pending = getPendingConsultationImports(activeProject.id);
@@ -602,7 +612,7 @@ function StudentDashboardContent() {
         inviteCodeEnabled: projectInviteEnabled,
       });
       await refreshGroup();
-      triggerToast("Group access settings updated.");
+      triggerToast("Project working arrangement and access settings updated.");
     } catch (error: any) {
       triggerToast(error?.message || "Access settings could not be updated.");
     } finally {
@@ -758,7 +768,7 @@ function StudentDashboardContent() {
 
   const consultationProjects = (researchData?.projects || []).filter((project) =>
     project.status !== "ARCHIVED" && project.members?.some((member: any) =>
-      member.user?.id === user?.id && !member.leftAt && ["LEADER", "MEMBER"].includes(member.projectRole),
+      (member.userId === user?.id || member.user?.id === user?.id) && !member.leftAt && ["LEADER", "MEMBER"].includes(member.projectRole),
     ),
   );
   const renderConsultationsHub = () => (
@@ -1116,7 +1126,7 @@ function StudentDashboardContent() {
   const homeGettingStarted = (
     <OverviewGettingStarted
       onTour={() => localStorage.getItem("advisio_token") === "__evaluation__" ? window.dispatchEvent(new Event("advisio:evaluation-activities")) : router.push("/walkthrough/research-dashboard")}
-      steps={homeSetupSteps}
+      steps={isSoloProject ? homeSetupSteps.filter((_, index) => index !== 1) : homeSetupSteps}
     />
   );
   const academic: OverviewRecord[] = [];
@@ -1163,7 +1173,7 @@ function StudentDashboardContent() {
             <label htmlFor="dashboard-project">Active research project</label>
             <select id="dashboard-project" value={activeProject?.id || ""} onChange={(event) => projectSelection.selectProject(event.target.value || null)}>
               <option value="">Choose a research project</option>
-              {(researchData?.projects || []).map((project: any) => <option key={project.id} value={project.id}>{[project.groupName, project.title].filter(Boolean).join(" · ") || "Untitled research"}</option>)}
+              {(researchData?.projects || []).map((project: any) => <option key={project.id} value={project.id}>{researchProjectLabel(project)}</option>)}
             </select>
             {!activeProject && <p className="mt-2 text-base text-[var(--color-text-secondary)]">{projectSelection.invalidRequestedProjectId ? "That project is unavailable or you do not have access to it." : "Choose a project to see its workflow and requirements."}</p>}
           </section>
@@ -1171,7 +1181,7 @@ function StudentDashboardContent() {
         
 
 
-        {activeTab === "group" && projectSection === "my-group" && (activeProject || !activeWorkspace) && <h1 className="sr-only">Group &amp; Members</h1>}
+        {activeTab === "group" && projectSection === "my-group" && !isSoloProject && (activeProject || !activeWorkspace) && <h1 className="sr-only">Group &amp; Members</h1>}
         {(() => {
           const tabTitles: Record<string, string> = {
             overview: "Researcher Dashboard",
@@ -1195,6 +1205,7 @@ function StudentDashboardContent() {
               <div className="research-command-center researcher-home">
                 <ResearcherHomeHero
                   firstName={user?.firstName}
+                  solo={isSoloProject}
                   title={activeProject?.title || (activeProject ? "Research title not added" : "Let\u2019s set up your research project")}
                   steps={homeJourney}
                   progress={activeProject && !progressLoading && !progressError && homeJourney.length ? projectProgress : null}
@@ -1478,12 +1489,12 @@ function StudentDashboardContent() {
                           <span className="text-sm text-slate-400">Draft Chapters</span>
                         </button>
                         <button
-                          onClick={() => handleTabChange("group-chats")}
+                          onClick={() => isSoloProject ? router.push(projectSelection.projectHref("/student/inbox")) : handleTabChange("group-chats")}
                           className="p-2.5 bg-slate-50 hover:bg-[#1b4264]/10 rounded-lg border border-slate-200 text-left transition cursor-pointer"
                         >
                           <i className="ti ti-messages text-[#1b4264] text-sm block mb-0.5" />
-                          <span className="text-sm font-bold text-[#1b4264] block">Group Chat</span>
-                          <span className="text-sm text-slate-400">Message Team</span>
+                          <span className="text-sm font-bold text-[#1b4264] block">{isSoloProject ? "Inbox" : "Group Chat"}</span>
+                          <span className="text-sm text-slate-400">{isSoloProject ? "Message Adviser" : "Message Team"}</span>
                         </button>
                         <button
                           onClick={() => handleTabChange("submissions")}
@@ -1653,7 +1664,16 @@ function StudentDashboardContent() {
                     workflowName={activeProject.workflowInstance?.workflow?.name}
                     coordinator={workflowProject && activeWorkflowEnrollment?.workflow?.creator ? [activeWorkflowEnrollment.workflow.creator.firstName, activeWorkflowEnrollment.workflow.creator.lastName].filter(Boolean).join(" ") || activeWorkflowEnrollment.workflow.creator.email : undefined}
                     academicYear={activeProject.academicYear?.name}
-                    teamName={activeProject.groupName || (activeStudentMembers.length === 1 ? "Solo research" : "Research team")}
+                    teamName={isSoloProject ? "Solo research" : activeProject.groupName || "Research team"}
+                    solo={isSoloProject}
+                    participationSettings={isGroupLeader ? <div className="mt-4 space-y-3">
+                      <label className="grid gap-1 text-sm font-semibold">Working arrangement
+                        <select className="min-h-11 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3" value={projectParticipationMode} onChange={(event) => setProjectParticipationMode(event.target.value as "SOLO" | "GROUP")}>
+                          <option value="SOLO">Solo</option><option value="GROUP">Group</option>
+                        </select>
+                      </label>
+                      <Button onClick={handleSaveProjectAccess} isLoading={projectAccessSaving}>Save working arrangement</Button>
+                    </div> : undefined}
                     groupCode={isGroupLeader && activeProject.inviteCodeEnabled ? activeProject.inviteCode : undefined}
                     adviserName={[activeAdviserMembership?.user?.firstName, activeAdviserMembership?.user?.lastName].filter(Boolean).join(" ")}
                     members={activeStudentMembers.map((member: { userId: string; projectRole: string; user?: { firstName: string; lastName: string } }) => ({
@@ -1997,17 +2017,17 @@ function StudentDashboardContent() {
               </section>;
             })(),
             "group-chats": (
-              <StudentGroupChats triggerToast={triggerToast} />
+              !isSoloProject && <StudentGroupChats triggerToast={triggerToast} />
             ),
             chat: (
-              <StudentGroupChats triggerToast={triggerToast} />
+              !isSoloProject && <StudentGroupChats triggerToast={triggerToast} />
             ),
             workspace: (
               <FilesPageSkeleton className="p-4 sm:p-4 lg:p-4" />
             ),
           };
 
-          return activeTab === "group" && projectSection === "my-group" ? tabContent["my-group"] : tabContent[activeTab] || tabContent.overview;
+          return activeTab === "group" && projectSection === "my-group" && !isSoloProject ? tabContent["my-group"] : tabContent[activeTab] || tabContent.overview;
         })()}
 
       </div>

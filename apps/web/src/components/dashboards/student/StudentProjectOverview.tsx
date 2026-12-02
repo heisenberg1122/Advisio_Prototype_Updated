@@ -45,7 +45,7 @@ function SummaryRecords({ records, empty, now }: { records: OverviewRecord[]; em
 export function StudentProjectOverview({
   project, isLeader, workflowName, coordinator, academicYear, milestones, loading, error,
   adviser, adviserName, titleHistory, teamName, groupCode, members, pendingMembers,
-  documents, documentsState, academic, activity, onAction, onGroup, onArchive, defenseDecision, adviserRequestPending, logoSrc,
+  documents, documentsState, academic, activity, onAction, onGroup, onArchive, defenseDecision, adviserRequestPending, logoSrc, solo = false, participationSettings,
 }: {
   project: OverviewProject;
   isLeader: boolean;
@@ -59,6 +59,8 @@ export function StudentProjectOverview({
   adviserName?: string;
   titleHistory?: React.ReactNode;
   teamName: string;
+  solo?: boolean;
+  participationSettings?: React.ReactNode;
   groupCode?: string;
   members: Array<{ id: string; name: string; leader: boolean }>;
   pendingMembers: number;
@@ -111,10 +113,10 @@ export function StudentProjectOverview({
             <h1 className={`po-title ${title ? "" : "po-title--empty"}`} data-guide="researcher-project-summary">{title || "Research title not added"}</h1>
             <div className="po-people">
               <div className="po-person">
-                <span className="po-stack" aria-hidden="true">
+                {!solo && <span className="po-stack" aria-hidden="true">
                   {members.slice(0, 3).map((member) => <span key={member.id}>{initials(member.name)}</span>)}
-                </span>
-                <span><small>{teamName}{groupCode && ` · ${groupCode}`}</small><b>{members.length} {members.length === 1 ? "member" : "members"}</b></span>
+                </span>}
+                <span><small>{solo ? "Working arrangement" : teamName}{!solo && groupCode && ` · ${groupCode}`}</small><b>{solo ? "Solo research" : `${members.length} ${members.length === 1 ? "member" : "members"}`}</b></span>
               </div>
               <div className="po-person" data-guide="adviser-summary">
                 <span className="po-avatar" aria-hidden="true">{adviserName ? initials(adviserName) : "?"}</span>
@@ -222,7 +224,7 @@ export function StudentProjectOverview({
         <SummaryRecords now={now} records={documents} empty={documentsState === "loading" ? "Loading documents…" : documentsState === "error" ? "Documents could not be loaded." : "No project documents yet."} />
       </section>
 
-      <section className="mp-panel mp-half">
+      {!solo && <section className="mp-panel mp-half">
         <div className="mp-section-heading po-heading">
           <h2 className="mp-section-title">Research group</h2>
           <button type="button" onClick={onGroup} className="mp-text-action">View group</button>
@@ -238,7 +240,7 @@ export function StudentProjectOverview({
         </ul>
         {members.length > 4 && <p className="mp-note">+{members.length - 4} more in the group roster</p>}
         {isLeader && pendingMembers > 0 && <p className="mp-note">{pendingMembers} pending join {pendingMembers === 1 ? "request" : "requests"}</p>}
-      </section>
+      </section>}
 
       <section className="mp-panel mp-half">
         <div className="mp-section-heading po-heading">
@@ -270,9 +272,10 @@ export function StudentProjectOverview({
 
       <details className="mp-panel mp-disclosure po-settings">
         <summary className="mp-disclosure-heading">
-          Project settings <span className="mp-disclosure-status">Adviser assignment, title history{isLeader ? ", archive" : ""}</span>
+          Project settings <span className="mp-disclosure-status">{participationSettings ? "Working arrangement, adviser assignment" : "Adviser assignment"}, title history{isLeader ? ", archive" : ""}</span>
         </summary>
         <div className="mp-adviser">{adviser}</div>
+        {participationSettings}
         {titleHistory}
         {isLeader ? (
           <button type="button" onClick={onArchive} className="mt-3 min-h-11 text-sm font-semibold text-rose-700 underline-offset-4 hover:underline dark:text-rose-300">Archive project</button>

@@ -19,6 +19,7 @@ import {
 
 type ActiveProjectContextValue = {
   activeProjectId: string | null;
+  activeParticipationMode?: "SOLO" | "GROUP" | null;
   requestedProjectId: string | null;
   authorizedProjectIds: string[] | null;
   selectProject: (projectId: string | null, options?: { replace?: boolean }) => void;
@@ -41,6 +42,12 @@ export function ActiveProjectProvider({ children }: { children: ReactNode }) {
     enabled: researcherPanel && Boolean(user?.id),
     refetchOnWindowFocus: true,
     refetchInterval: researcherPanel ? 5000 : false,
+  });
+  const workspacesQuery = useQuery({
+    queryKey: ["student-workspaces"],
+    queryFn: () => apiClient.get<{ workspaces: Array<{ participationMode?: "SOLO" | "GROUP" }> }>("/api/workspaces/me"),
+    enabled: researcherPanel && Boolean(user?.id) && projectsQuery.isSuccess && projectsQuery.data.projects.length === 0,
+    staleTime: 5000,
   });
   const requestedProjectId = useMemo(() => {
     const params = new URLSearchParams(location.search);
@@ -95,13 +102,17 @@ export function ActiveProjectProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ActiveProjectContextValue>(
     () => ({
       activeProjectId: validatedProjectId,
+      activeParticipationMode: researcherPanel
+        ? resolveActiveProject(projectsQuery.data?.projects || [], requestedProjectId, validatedProjectId).project?.participationMode
+          ?? (projectsQuery.isSuccess && projectsQuery.data.projects.length === 0 && !requestedProjectId && workspacesQuery.data?.workspaces.length === 1 ? workspacesQuery.data.workspaces[0].participationMode : null)
+        : null,
       requestedProjectId,
       authorizedProjectIds: researcherPanel ? (projectsQuery.isSuccess ? projectsQuery.data.projects.map(({ id }) => id) : []) : null,
       selectProject,
       projectHref: (path, projectId) =>
         withProjectContext(path, projectId === undefined ? validatedProjectId : projectId),
     }),
-    [requestedProjectId, selectProject, validatedProjectId, researcherPanel, projectsQuery.isSuccess, projectsQuery.data],
+    [requestedProjectId, selectProject, validatedProjectId, researcherPanel, projectsQuery.isSuccess, projectsQuery.data, workspacesQuery.data],
   );
 
   return <ActiveProjectContext.Provider value={value}>{children}</ActiveProjectContext.Provider>;

@@ -335,11 +335,12 @@ router.post("/", async (req: Request, res: Response) => {
 /** Research groups the signed-in researcher belongs to, and whether each already has a chat. */
 async function researcherGroups(userId: string) {
   const projects = await prisma.researchProject.findMany({
-    where: { members: { some: { userId, leftAt: null, projectRole: { in: ["LEADER", "MEMBER"] } } } },
+    where: { participationMode: "GROUP", members: { some: { userId, leftAt: null, projectRole: { in: ["LEADER", "MEMBER"] } } } },
     select: {
       id: true,
       title: true,
       groupName: true,
+      participationMode: true,
       members: {
         select: {
           userId: true,

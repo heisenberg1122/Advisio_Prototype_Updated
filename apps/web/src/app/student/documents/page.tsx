@@ -62,6 +62,7 @@ type WorkflowStage = {
 
 type ResearchProject = {
   id: string;
+  participationMode?: "SOLO" | "GROUP" | null;
   title: string;
   groupName?: string | null;
   taskSubmissions?: Array<{
@@ -418,6 +419,7 @@ export default function DocumentWorkspacePage() {
   const [projects, setProjects] = useState<ResearchProject[]>([]);
   const {
     projectId: resolvedProjectId,
+    project: selectedResearchProject,
     invalidRequestedProjectId,
     requestedProjectId: providerRequestedProjectId,
     selectProject,
@@ -1624,7 +1626,7 @@ export default function DocumentWorkspacePage() {
                       <i className="ti ti-history" aria-hidden="true" />Submission history<i className="ti ti-arrow-up-right rd-tab-out" aria-hidden="true" />
                     </Link>
                     <Link data-guide="documents-files-tab" to={withProjectContext("/student/group-files", activeProjectId)}>
-                      <i className="ti ti-folder" aria-hidden="true" />Group files<i className="ti ti-arrow-up-right rd-tab-out" aria-hidden="true" />
+                      <i className="ti ti-folder" aria-hidden="true" />{selectedResearchProject?.participationMode === "SOLO" ? "Files" : "Group files"}<i className="ti ti-arrow-up-right rd-tab-out" aria-hidden="true" />
                     </Link>
                     <Link className="rd-tab-tasks" to={taskHref}>
                       <i className="ti ti-checklist" aria-hidden="true" />Open Tasks<i className="ti ti-arrow-right" aria-hidden="true" />

@@ -42,6 +42,7 @@ function ProgressRing({ value }: { value: number }) {
 
 export function ResearcherHomeHero({
   firstName,
+  solo = false,
   title,
   steps,
   progress,
@@ -55,6 +56,7 @@ export function ResearcherHomeHero({
   action,
 }: {
   firstName?: string | null;
+  solo?: boolean;
   title: string;
   steps: JourneyStep[];
   progress: number | null;
@@ -73,7 +75,7 @@ export function ResearcherHomeHero({
   const milestoneLabel = steps.length === 1 ? "milestone" : "milestones";
   const shownMembers = members.slice(0, 4);
   const teamLabel = [
-    memberCount > 0
+    solo ? "Solo research" : memberCount > 0
       ? `${memberCount} ${memberCount === 1 ? "member" : "members"}`
       : "",
     adviserName ? `Adviser: ${adviserName}` : "",
@@ -104,7 +106,7 @@ export function ResearcherHomeHero({
           <h2 className="rh-project-title">{title}</h2>
           {teamLabel && (
             <div className="rh-team">
-              {shownMembers.length > 0 && (
+              {!solo && shownMembers.length > 0 && (
                 <span className="rh-avatars" aria-hidden="true">
                   {shownMembers.map((member) => (
                     <span key={member.id}>{member.initials}</span>

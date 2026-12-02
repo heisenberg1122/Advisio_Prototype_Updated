@@ -39,7 +39,7 @@ const storedOption = {
 const baseProps = () => ({
   backHref: "/student/tasks?projectId=project-a",
   task: { id: "task-a", title: "Research requirement", allowedFileTypes: "PDF,DOCX", stage: { id: "stage-a", name: "Title proposal", sequence: 1 }, locked: false },
-  project: { id: "project-a", workflowInstance: { currentStage: { sequence: 1 } } },
+  project: { id: "project-a", participationMode: "GROUP" as "SOLO" | "GROUP", workflowInstance: { currentStage: { sequence: 1 } } },
   members: [], adviser: null, isLeader: true,
   file: new File(["local test only"], "requirement.pdf", { type: "application/pdf" }),
   note: "", message: null, submitting: false, starting: false,
@@ -153,6 +153,13 @@ describe("academic task workspace presentation", () => {
     expect(track.props['aria-valuenow']).toBe(0);
     expect(track.props['aria-valuemax']).toBe(100);
     expect(track.props.children.props.style.width).toBe('0%');
+  });
+  it("omits the research group context for saved solo projects", () => {
+    const props = baseProps();
+    const tree = workspace({ ...props, project: { ...props.project, participationMode: "SOLO" } });
+    const panel = nodes(tree).find(n => n.type?.name === "MilestoneInformationPanel");
+    const content = panel.type(panel.props);
+    expect(nodes(content).filter(n => n.type === "h2").map(n => n.props.children)).toEqual(["Milestone information", "Milestone progress"]);
   });
 });
 

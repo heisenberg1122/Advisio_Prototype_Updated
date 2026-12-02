@@ -12,6 +12,14 @@ const member = (userId: string, projectRole: string, extra: Partial<GroupChatMem
 const research = { id: "r1", title: "CampusWay", groupName: "Research Group B" };
 
 describe("planResearchGroupChat", () => {
+  it("refuses group chat for saved solo projects even with an assigned adviser", () => {
+    expect(planResearchGroupChat({ requesterId: "s1", research: { ...research, participationMode: "SOLO" },
+      members: [member("s1", "LEADER"), member("a1", "ADVISER")], existingChatId: null,
+    })).toMatchObject({ ok: false, status: 400, error: expect.stringContaining("Inbox") });
+    expect(planResearchGroupChat({ requesterId: "s1", research: { ...research, participationMode: "GROUP" },
+      members: [member("s1", "LEADER"), member("a1", "ADVISER")], existingChatId: null,
+    })).toMatchObject({ ok: true, adviserIds: ["a1"] });
+  });
   it("adds groupmates directly and invites the adviser", () => {
     const plan = planResearchGroupChat({
       requesterId: "s1",

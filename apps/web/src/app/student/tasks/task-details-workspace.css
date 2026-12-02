@@ -123,6 +123,13 @@
 .td-academic-workspace .td-action-area > section > div > button > span:last-child { line-height: 1.6; font-size: 0.875rem; }
 .td-academic-workspace .td-action-area :is(a, button):not([type="radio"]) { min-height: 44px; }
 .td-academic-workspace .td-action-area a { color: var(--td-action-text); line-height: 1.5; }
+.td-academic-workspace .td-action-area a.adviser-selection-action {
+  color: var(--college-on-primary, #fff);
+}
+.dark .td-academic-workspace .td-action-area a.adviser-selection-action {
+  color: var(--college-on-primary-dark, #fff);
+}
+.td-academic-workspace .td-action-area a.adviser-selection-action i { color: inherit; }
 .td-academic-workspace .td-action-area fieldset > label { background: var(--color-surface); border-color: var(--td-line); min-width: 0; }
 .td-academic-workspace .td-action-area fieldset > label:has(input:checked) { background: var(--color-primary-light); border-color: var(--color-primary); }
 .td-academic-workspace .td-action-area fieldset > label:hover { border-color: var(--color-primary); }

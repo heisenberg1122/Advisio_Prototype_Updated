@@ -6,6 +6,11 @@ export const WORKSPACE_SECTIONS = [
   { id: "timeline", label: "Timeline", sidebarLabel: "Research Timeline", href: "/student/dashboard?tab=milestones" },
 ] as const;
 
+export function workspaceSectionsFor(participationMode?: "SOLO" | "GROUP" | null) {
+  return WORKSPACE_SECTIONS.filter(({ id }) => participationMode !== "SOLO" || id !== "group")
+    .map((section) => ({ ...section, sidebarLabel: participationMode === "SOLO" && section.id === "documents" ? "Documents & Files" : section.sidebarLabel }));
+}
+
 export function researcherDestination(pathname: string, params: URLSearchParams) {
   const path = pathname.replace(/\/$/, "");
   const tab = params.get("tab") || "overview";

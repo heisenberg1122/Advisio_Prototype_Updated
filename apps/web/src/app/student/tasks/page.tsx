@@ -1068,7 +1068,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
       setWithdrawModalOpen(false);
       setActionMessage({
         type: "success",
-        text: "Adviser request was withdrawn. Your research group may now select another faculty adviser.",
+        text: "Adviser request was withdrawn. Your research project may now select another faculty adviser.",
       });
       await Promise.all([
         queryClient.invalidateQueries({
@@ -1108,6 +1108,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
     <div className="space-y-6">
       {/* 1. Request Progress Tracker */}
       <AdviserRequestProgressTracker
+        solo={project?.participationMode === "SOLO"}
         status={status}
         adviserName={adviserName}
         requestedAt={milestone.requestedAt}
@@ -1268,7 +1269,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
                 <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
                   {adviserName} accepted your adviser request. This
                   milestone was approved automatically without requiring
-                  document submission. Your group may proceed to the next
+                  document submission. Your research may proceed to the next
                   milestone.
                 </p>
               </div>
@@ -1316,7 +1317,7 @@ function AdviserMilestoneAction({ task, project, isLeader }: any) {
               </p>
               <Link
                 to={`/student/adviser-pool?projectId=${encodeURIComponent(project?.id || "")}&milestoneId=${encodeURIComponent(task.stage.id)}&workflowId=${encodeURIComponent(task.stage.workflowId)}`}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] px-5 py-3 text-sm font-extrabold text-white shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--college-focus-ring)] cursor-pointer"
+                className="adviser-selection-action inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] hover:bg-[var(--color-primary-dark)] px-5 py-3 text-sm font-extrabold text-[var(--college-on-primary)] dark:text-[var(--college-on-primary-dark)] shadow-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--college-focus-ring)] cursor-pointer"
               >
                 <i className="ti ti-user-search text-base" aria-hidden="true" />
                 {status === "DECLINED"
@@ -2350,7 +2351,7 @@ function MilestoneInformationPanel({
           </p>
         )}
       </section>
-      <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-[var(--shadow-card-soft)]">
+      {project?.participationMode !== "SOLO" && <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-[var(--shadow-card-soft)]">
         <h2 className="text-lg font-bold text-[var(--color-text-primary)]">
           Research group
         </h2>
@@ -2380,7 +2381,7 @@ function MilestoneInformationPanel({
             ))}
           </ul>
         )}
-      </section>
+      </section>}
 
     </aside>
   );

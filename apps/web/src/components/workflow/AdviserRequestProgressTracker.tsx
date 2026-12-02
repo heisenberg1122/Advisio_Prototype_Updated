@@ -1,6 +1,7 @@
 import { Tag } from "@/components/ui/Tag";
 
 interface ProgressTrackerProps {
+  solo?: boolean;
   status: "APPROVED" | "PENDING_ADVISER" | "DECLINED" | "NOT_STARTED" | string;
   adviserName?: string | null;
   requestedAt?: string | Date | null;
@@ -16,6 +17,7 @@ interface ProgressTrackerProps {
 }
 
 export function AdviserRequestProgressTracker({
+  solo = false,
   status,
   adviserName,
   requestedAt,
@@ -61,7 +63,7 @@ export function AdviserRequestProgressTracker({
         ? `Sent on ${formatDate(requestedAt)}`
         : isPending || isApproved
           ? "Invitation sent"
-          : "Leader sends request",
+          : solo ? "You send the request" : "Leader sends request",
       state:
         isApproved || isPending || isDeclined || isWithdrawn
           ? "completed"
@@ -89,7 +91,7 @@ export function AdviserRequestProgressTracker({
               ? `Declined ${formatDate(respondedAt)}`
               : "Declined by faculty"
             : isWithdrawn
-              ? "Withdrawn by leader"
+              ? solo ? "Request withdrawn" : "Withdrawn by leader"
               : "Faculty review",
       state: isApproved
         ? "completed"

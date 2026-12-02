@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/providers/auth-provider";
+import { isSoloResearch, researchProjectLabel, type ResearchParticipation } from "@/lib/research-participation";
 
-export type ConsultationProject = { id: string; title: string; groupName?: string | null };
+export type ConsultationProject = ResearchParticipation & { id: string; title: string; groupName?: string | null };
 type Recipient = { id: string; name: string; roles: string[] };
 export type ConsultationEdit = {
   id: string;
@@ -67,7 +68,7 @@ function RecipientPicker({ projectId, instant, selected, setSelected }: {
         </li>)}
       </ul>}
       <div className="max-h-40 overflow-y-auto">
-        {!projectId && <p>Select a research group to find participants.</p>}
+        {!projectId && <p>Select a research project to find participants.</p>}
         {projectId && recipients.isPending && <p>Loading participants…</p>}
         {recipients.isError && <p role="alert" className={feedbackClass}>{recipients.error.message}</p>}
         {recipients.isSuccess && !options.length && <p>No eligible participants found.</p>}
@@ -144,13 +145,13 @@ export function ConsultationMeetingForm({ projects, initialProjectId, instant = 
     subtitle={edit ? edit.title : "Invited participants receive the same meeting link."} maxWidth="lg">
     <form onSubmit={submit} className="flex flex-col gap-4 text-sm">
       {!edit && <>
-        <label className="grid gap-1 font-semibold">Research group
+        {projects.length === 1 && isSoloResearch(projects[0]) ? <p><strong>Research project:</strong> {researchProjectLabel(projects[0])}</p> : <label className="grid gap-1 font-semibold">Research project
           <select required value={projectId} onChange={(event) => { setProjectId(event.target.value); setSelected([]); }} className={fieldClass}
             data-guide={adviserGuide ? "adviser-consultation-group" : undefined} data-guide-empty={!projects.length}>
-            <option value="">Choose a research group</option>
-            {projects.map((project) => <option key={project.id} value={project.id}>{project.groupName || project.title}</option>)}
+            <option value="">Choose a research project</option>
+            {projects.map((project) => <option key={project.id} value={project.id}>{researchProjectLabel(project)}</option>)}
           </select>
-        </label>
+        </label>}
         <label className="grid gap-1 font-semibold">Topic
           <input name="topic" required maxLength={200} className={fieldClass} data-guide={adviserGuide ? "adviser-consultation-topic" : undefined} />
         </label>

@@ -8,7 +8,7 @@ import { AppSidebar } from "@/components/layout/AppSidebar";
 import { NavItem, type NavItemProps } from "@/components/layout/NavItem";
 import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { useActiveProjectContext } from "@/providers/active-project-provider";
-import { researcherDestination, WORKSPACE_SECTIONS } from "@/lib/researcher-navigation";
+import { researcherDestination, WORKSPACE_SECTIONS, workspaceSectionsFor } from "@/lib/researcher-navigation";
 import {
   LayoutDashboard, FolderKanban, Users, CheckSquare, FileText, Clock,
   GraduationCap, Presentation, CalendarDays, CalendarClock,
@@ -54,8 +54,11 @@ const groups: Array<{
 
 function StudentNavigation({ collapsed, onNavigate }: { collapsed: boolean; onNavigate: () => void }) {
   const destination = researcherDestination(usePathname(), useSearchParams());
-  const { projectHref } = useActiveProjectContext();
-  const activeGroup = groups.find(({ items }) => items.some(({ id }) => id === destination))?.id;
+  const { projectHref, activeParticipationMode } = useActiveProjectContext();
+  const visibleGroups = groups.map((group) => ({ ...group, items: group.items
+    .filter(({ id }) => activeParticipationMode !== "SOLO" || (id !== "group" && id !== "messages"))
+    .map((item) => ({ ...item, label: activeParticipationMode === "SOLO" && item.id === "documents" ? "Documents & Files" : item.label })) }));
+  const activeGroup = visibleGroups.find(({ items }) => items.some(({ id }) => id === destination))?.id;
   const [disclosure, setDisclosure] = useState<{ from: string | null; open?: string }>();
   const openGroup = disclosure && disclosure.from === destination ? disclosure.open : activeGroup;
   const navId = useId();
@@ -63,7 +66,7 @@ function StudentNavigation({ collapsed, onNavigate }: { collapsed: boolean; onNa
   return (
     <div className="researcher-navigation">
       <NavItem guideTarget="nav-home" label="Home" href={projectHref("/student/dashboard")} icon={LayoutDashboard} active={destination === "home"} collapsed={collapsed} onClick={onNavigate} />
-      {groups.map(({ id, label, icon: Icon, items }) => {
+      {visibleGroups.map(({ id, label, icon: Icon, items }) => {
         const open = id === openGroup;
         const active = id === activeGroup;
         const controlsId = `${navId}-${id}`;
@@ -117,14 +120,14 @@ export function ResearchWorkspaceNavigation() {
   const pathname = usePathname();
   const params = useSearchParams();
   const destination = researcherDestination(pathname, params);
-  const { projectHref } = useActiveProjectContext();
+  const { projectHref, activeParticipationMode } = useActiveProjectContext();
   if (!WORKSPACE_SECTIONS.some(({ id }) => id === destination)) return null;
   const documentArea = pathname.replace(/\/$/, "") === "/student/group-files" ? "group-files" : pathname === "/student/dashboard" && ["submissions", "submission", "version-control"].includes(params.get("tab") || "") ? "submissions" : "workspace";
 
   return (
     <div className="researcher-workspace-nav">
       <nav aria-label="Research Workspace sections">
-        {WORKSPACE_SECTIONS.map(({ id, label, href }) => (
+        {workspaceSectionsFor(activeParticipationMode).map(({ id, label, href }) => (
           <Link key={id} href={projectHref(href)} aria-current={id === destination ? "page" : undefined}>{label}</Link>
         ))}
       </nav>
@@ -133,7 +136,7 @@ export function ResearchWorkspaceNavigation() {
         <nav aria-label="Document areas" className="researcher-document-nav">
           <Link data-guide="documents-workspace-tab" href={projectHref("/student/documents")}>Document workspace</Link>
           <Link data-guide="documents-submissions-tab" href={projectHref("/student/dashboard?tab=submissions")} aria-current={documentArea === "submissions" ? "page" : undefined}>Submission history</Link>
-          <Link data-guide="documents-files-tab" href={projectHref("/student/group-files")} aria-current={documentArea === "group-files" ? "page" : undefined}>Group Files</Link>
+          <Link data-guide="documents-files-tab" href={projectHref("/student/group-files")} aria-current={documentArea === "group-files" ? "page" : undefined}>{activeParticipationMode === "SOLO" ? "Files" : "Group Files"}</Link>
         </nav>
       )}
     </div>

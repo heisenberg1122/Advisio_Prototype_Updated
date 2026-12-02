@@ -28,7 +28,7 @@ const STUDENT_ROLES = new Set(["LEADER", "MEMBER"]);
 
 export function planResearchGroupChat(input: {
   requesterId: string;
-  research: { id: string; title: string; groupName: string | null };
+  research: { id: string; title: string; groupName: string | null; participationMode?: "SOLO" | "GROUP" };
   members: GroupChatMember[];
   existingChatId: string | null;
 }): GroupChatPlan {
@@ -38,6 +38,8 @@ export function planResearchGroupChat(input: {
   );
   if (!requesterIsStudent)
     return { ok: false, status: 403, error: "Only a member of this research group can start its chat" };
+  if (input.research.participationMode === "SOLO")
+    return { ok: false, status: 400, error: "Solo research does not use group chat. Message your adviser through Inbox." };
   if (input.existingChatId)
     return { ok: false, status: 409, error: "This research group already has a chat" };
 
