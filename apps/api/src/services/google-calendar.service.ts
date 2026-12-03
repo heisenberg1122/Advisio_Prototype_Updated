@@ -72,7 +72,7 @@ export class GoogleCalendarService {
     private readonly calendar = GoogleCalendarService.organizerCalendar(),
     private readonly calendarId = process.env.GOOGLE_CALENDAR_ID?.trim() || "primary",
     private readonly wait: (ms: number) => Promise<unknown> = delay,
-    private readonly meetHost = process.env.GOOGLE_MEET_COHOST_ENABLED === "true"
+    private readonly meetHost = process.env.GOOGLE_MEET_COHOST_ENABLED !== "false"
       ? GoogleCalendarService.organizerMeet()
       : null,
   ) {}
@@ -116,7 +116,7 @@ export class GoogleCalendarService {
     try {
       await this.meetHost.setCoHost(space, email);
     } catch {
-      throw new ConsultationCalendarError("Google Meet could not update the co-host. Check the organizer's Meet permissions and the co-host's Google email, then retry.");
+      throw new ConsultationCalendarError("Google Meet could not update the co-host. Check that the organizer's Google plan supports co-hosts, its Meet authorization, and the co-host's Google email, then retry.");
     }
   }
 
@@ -156,7 +156,10 @@ export class GoogleCalendarService {
       let event = await this.getEvent(events, eventId);
       if (!event) {
         let space;
-        if (!options.manualMeetingUrl && this.meetHost && options.coHost) {
+        if (!options.manualMeetingUrl && options.coHost) {
+          if (!this.meetHost) {
+            throw new ConsultationCalendarError("Automatic faculty hosting is unavailable. Ask an administrator to enable Google Meet co-host access and authorize the consultation organizer, then retry.");
+          }
           try {
             space = await this.meetHost.createRoom();
             if (!googleMeetUrl(space.meetingUri) || !/^spaces\/[a-zA-Z0-9_-]+$/.test(space.name)) {

@@ -20,6 +20,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { getAcademicIdentity } from "@/lib/academic-identity";
 import { AdviserDocumentSigningModal } from "@/components/adviser/AdviserDocumentSigningModal";
 import { calculateMilestoneProgress } from "@/lib/workflow-progress";
+import { isSoloResearch, researchMessageLabel } from "@/lib/research-participation";
 import "./adviser-overview.css";
 
 const EMPTY_MILESTONE_PROGRESS_BY_PROJECT: Record<string, any[]> = {};
@@ -157,7 +158,8 @@ function AdviserDashboardContent() {
             })));
             return {
               id: p.id,
-              groupName: p.groupName || "Research Group",
+              participationMode: p.participationMode,
+              groupName: isSoloResearch(p) ? (() => { const researcher = p.members?.find((m: any) => m.projectRole === "LEADER" && !m.leftAt)?.user; return researcher ? `${researcher.firstName || ""} ${researcher.lastName || ""}`.trim() : "Individual research"; })() : p.groupName || "Research Group",
               projectTitle: p.title || "Research title not registered",
               leader: (() => {
                 const leader = p.members?.find((m: any) => m.projectRole === "LEADER" && !m.leftAt)?.user;
@@ -172,7 +174,7 @@ function AdviserDashboardContent() {
                 0,
               ),
               abstract: p.abstract || "No abstract has been provided.",
-              members: (p.members || []).filter((member: any) => member.projectRole !== "ADVISER" && !member.leftAt),
+              members: (p.members || []).filter((member: any) => ["LEADER", "MEMBER"].includes(member.projectRole) && !member.leftAt),
               adviserSince: p.members?.find((member: any) => member.projectRole === "ADVISER" && member.user?.id === user?.id && !member.leftAt)?.joinedAt,
             };
           })
@@ -537,11 +539,11 @@ function AdviserDashboardContent() {
 
                 <section className="mt-5"><h3 className="text-lg font-semibold text-[var(--color-text-primary)]">Study abstract</h3><p className="mt-2 whitespace-pre-wrap rounded-xl border border-[var(--color-border)] bg-slate-50 p-4 text-base leading-6 text-slate-600">{selectedAdvisee.abstract}</p></section>
 
-                <section className="mt-5"><div className="flex items-center justify-between"><h3 className="text-lg font-semibold text-[var(--color-text-primary)]">Group members</h3><span className="text-xs font-semibold text-slate-400">{selectedAdvisee.members.length} students</span></div><div className="mt-2 grid gap-2 sm:grid-cols-2">{selectedAdvisee.members.map((member: any) => <div key={member.id} className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--color-primary)] text-xs font-bold text-[var(--college-on-primary)]">{`${member.user?.firstName?.[0] || "S"}${member.user?.lastName?.[0] || ""}`}</span><div className="min-w-0"><p className="truncate text-sm font-bold text-[var(--color-text-primary)]">{member.user?.firstName} {member.user?.lastName}</p><p className="truncate text-sm text-slate-500">{member.projectRole === "LEADER" ? "Group representative" : "Researcher"} · {member.user?.email}</p></div></div>)}</div></section>
+                <section className="mt-5"><div className="flex items-center justify-between"><h3 className="text-lg font-semibold text-[var(--color-text-primary)]">{isSoloResearch(selectedAdvisee) ? "Researcher" : "Group members"}</h3><span className="text-xs font-semibold text-slate-400">{selectedAdvisee.members.length} {selectedAdvisee.members.length === 1 ? "student" : "students"}</span></div><div className="mt-2 grid gap-2 sm:grid-cols-2">{selectedAdvisee.members.map((member: any) => <div key={member.id} className="flex items-center gap-3 rounded-xl border border-[var(--color-border)] p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--color-primary)] text-xs font-bold text-[var(--college-on-primary)]">{`${member.user?.firstName?.[0] || "S"}${member.user?.lastName?.[0] || ""}`}</span><div className="min-w-0"><p className="truncate text-sm font-bold text-[var(--color-text-primary)]">{member.user?.firstName} {member.user?.lastName}</p><p className="truncate text-sm text-slate-500">{!isSoloResearch(selectedAdvisee) && member.projectRole === "LEADER" ? "Group representative" : "Researcher"} · {member.user?.email}</p></div></div>)}</div></section>
 
                 <section className="mt-5"><h3 className="text-lg font-semibold text-[var(--color-text-primary)]">Milestone requirements</h3><div className="mt-2 space-y-2">{selectedAdvisee.tasks.length ? selectedAdvisee.tasks.slice(0, 5).map((task: any) => <div key={task.id} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] p-3"><div className="min-w-0"><p className="truncate text-sm font-bold text-[var(--color-text-primary)]">{task.title}</p><p className="text-base text-slate-500">{task.stageName}</p></div><Tag variant={task.submission?.status === "APPROVED" ? "success" : task.submission ? "warn" : "neutral"}>{task.submission?.status?.replace(/_/g, " ") || "Not submitted"}</Tag></div>) : <p className="rounded-xl bg-slate-50 p-4 text-base text-slate-500">No milestone requirements have been configured.</p>}</div></section>
 
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-5"><p className="text-base text-slate-400">Adviser since {selectedAdvisee.adviserSince ? new Date(selectedAdvisee.adviserSince).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "assignment date unavailable"}</p><div className="flex gap-2"><button type="button" onClick={() => { closeAdviseeModal(); handleTabChange("group-chats"); }} className="rounded-lg border border-[var(--color-border)] px-4 py-2.5 text-sm font-bold text-[var(--color-text-primary)] hover:bg-slate-50"><i className="ti ti-message mr-1.5" />Message group</button><button type="button" onClick={() => setShowWithdrawalForm(true)} className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-100"><i className="ti ti-logout mr-1.5" />End advising assignment</button></div></div>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-5"><p className="text-base text-slate-400">Adviser since {selectedAdvisee.adviserSince ? new Date(selectedAdvisee.adviserSince).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "assignment date unavailable"}</p><div className="flex gap-2"><button type="button" onClick={() => { closeAdviseeModal(); handleTabChange("group-chats"); }} className="rounded-lg border border-[var(--color-border)] px-4 py-2.5 text-sm font-bold text-[var(--color-text-primary)] hover:bg-slate-50"><i className="ti ti-message mr-1.5" />{researchMessageLabel(selectedAdvisee)}</button><button type="button" onClick={() => setShowWithdrawalForm(true)} className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-100"><i className="ti ti-logout mr-1.5" />End advising assignment</button></div></div>
               </>
             ) : (
               <div className="mt-5">
@@ -598,7 +600,7 @@ function AdviserDashboardContent() {
                       <i className="ti ti-calendar-plus" aria-hidden="true" /> Schedule consultation
                     </button>
                     <button type="button" onClick={() => handleTabChange("group-chats")} className="adviser-overview__hero-secondary">
-                      <i className="ti ti-messages" aria-hidden="true" /> Message groups
+                      <i className="ti ti-messages" aria-hidden="true" /> Message advisees
                     </button>
                     <button type="button" onClick={() => handleTabChange("progress")} className="adviser-overview__hero-secondary">
                       <i className="ti ti-chart-line" aria-hidden="true" /> Track progress
@@ -831,6 +833,7 @@ function AdviserDashboardContent() {
                           key={adv.id}
                           title={adv.projectTitle || "Research Study"}
                           groupName={adv.groupName}
+                          participationMode={adv.participationMode}
                           status={adv.status}
                           currentStage={adv.currentStage}
                           progress={adv.progress}

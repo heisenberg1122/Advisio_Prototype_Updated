@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DateTile, EmptyNote, StatusDot, type StatusTone } from "@/components/ui/advisio";
 import { ConsultationActions } from "@/components/consultations/ConsultationActions";
+import { ConsultationMeetAccess } from "@/components/consultations/ConsultationMeetAccess";
 import type { ConsultationItem } from "@/lib/consultation-store";
 import "./consultations-workspace.css";
 
@@ -202,7 +203,7 @@ export function AdviserConsultationsWorkspace({
                     <div className="ac-text">
                       <h3>{item.topic}</h3>
                       <p>{item.groupName || "Research group"} · {item.time}</p>
-                      {item.meetingUrl && item.meetCoHostName && <p>Meet co-host · {item.meetCoHostName}</p>}
+                      {item.meetingUrl && <ConsultationMeetAccess coHostName={item.meetCoHostName} />}
                     </div>
                     <StatusDot tone={item.tone}>{item.label}</StatusDot>
                     <div className="ac-actions">

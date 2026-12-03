@@ -4,6 +4,7 @@ import { relativeDays } from "@/lib/researcher-home";
 import { useAuth } from "@/hooks/use-auth";
 import { getAcademicIdentity } from "@/lib/academic-identity";
 import { ConsultationActions } from "./ConsultationActions";
+import { ConsultationMeetAccess } from "./ConsultationMeetAccess";
 import "./consultations-hub.css";
 
 const TZ = "Asia/Manila";
@@ -109,7 +110,6 @@ export function ConsultationsHub({
       start ? relativeDays(start, now) : null,
       placeOf(item),
       item.adviser ? `with ${item.adviser}` : null,
-      !isPast && item.meetCoHostName ? `Meet co-host: ${item.meetCoHostName}` : null,
     ]
       .filter((part, index) => part && !(isPast && index === 4))
       .join(" · ");
@@ -151,6 +151,7 @@ export function ConsultationsHub({
         {row.start && <span className="sr-only">{row.start.toLocaleDateString("en-PH", { timeZone: TZ, month: "long", day: "numeric" })}, </span>}
         {metaFor(row)}
       </span>
+      {!row.past && row.status.tone === "confirmed" && row.item.meetingUrl && <ConsultationMeetAccess coHostName={row.item.meetCoHostName} />}
       <span className="ch-status" data-tone={row.status.tone}>{row.status.label}</span>
     </span>
   );

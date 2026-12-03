@@ -136,6 +136,10 @@ test(
       unexpected = [];
     const server = createServer(async (request, response) => {
       const path = new URL(request.url, "http://localhost").pathname;
+      if (path === "/__storage-probe") {
+        response.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+        return response.end("<!doctype html><title>Storage inspection</title>");
+      }
       const json = (value, status = 200) => {
         response.writeHead(status, {
           "Content-Type": "application/json",
@@ -330,6 +334,9 @@ test(
       viewport: { width: 1365, height: 950 },
     });
     const page = await context.newPage();
+    // Inspect the same browser context's storage from a static same-origin
+    // page. Login redirects can destroy the app page's execution context.
+    const storageProbe = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const visible = (locator) =>
@@ -341,7 +348,7 @@ test(
     const panel = () =>
       page.getByRole("dialog", { name: "Offline settings", exact: true });
     const records = () =>
-      page.evaluate(
+      storageProbe.evaluate(
         () =>
           new Promise((done, reject) => {
             const request = indexedDB.open("advisio-offline-v1", 1);
@@ -360,6 +367,7 @@ test(
           }),
       );
     try {
+      await storageProbe.goto(`${base}/__storage-probe`);
       await page.goto(`${base}/login`);
       await page.evaluate(
         (value) => localStorage.setItem("advisio_token", value),
@@ -608,10 +616,12 @@ test(
         .getByRole("button", { name: /Sign Out/i })
         .first()
         .click();
-      await page
-        .getByRole("dialog")
-        .getByRole("button", { name: /Log Out/ })
-        .click();
+      // Logout first updates the SPA route, then performs a full navigation.
+      // Wait for that document load before inspecting/reusing the session.
+      await Promise.all([
+        page.waitForEvent("load"),
+        page.getByRole("dialog").getByRole("button", { name: /Log Out/ }).click(),
+      ]);
       await page.waitForURL(`${base}/login`);
       await page.waitForLoadState("networkidle");
       assert.deepEqual(await records(), []);

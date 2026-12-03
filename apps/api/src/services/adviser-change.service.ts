@@ -15,12 +15,23 @@ const identity = {
   email: true,
 } as const;
 export const changeInclude = {
-  research: { select: { id: true, title: true, groupName: true } },
+  research: {
+    select: {
+      id: true,
+      title: true,
+      groupName: true,
+      participationMode: true,
+      members: {
+        where: { leftAt: null, projectRole: { in: ["LEADER", "MEMBER"] } },
+        select: { user: { select: identity } },
+      },
+    },
+  },
   adviser: { select: identity },
   requestedBy: { select: identity },
   replacement: { select: identity },
   reviewedBy: { select: identity },
-} as const;
+} satisfies Prisma.AdviserChangeRequestInclude;
 
 export function changeError(message: string, statusCode = 409): never {
   throw Object.assign(new Error(message), { statusCode });

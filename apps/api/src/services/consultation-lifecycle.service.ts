@@ -206,15 +206,13 @@ type HostContext = Pick<Consultation, "createdBy" | "approverId"> & {
 };
 
 export function consultationHostId(row: HostContext, participants: HostCandidate[]) {
-  const hasResearcher = participants.some((person) => person.collegeId === row.research.collegeId &&
-    person.roles.some(({ role }) => role.name === "RESEARCHER"));
   const responsible = row.approverId ?? row.createdBy;
   return participants.flatMap((person) => {
     const roles = person.collegeMemberships.find(({ collegeId }) => collegeId === row.research.collegeId)?.roleNames || [];
-    const assignedAdviser = hasResearcher && roles.includes("ADVISER") &&
-      row.research.members.some(({ userId }) => userId === person.id);
-    const rank = assignedAdviser ? -1 : hostRolePriority.findIndex((role) => roles.some((entry) => entry === role));
-    return assignedAdviser || rank >= 0 ? [{ id: person.id, rank }] : [];
+    // Rank only invited faculty in this college, whether or not students attend.
+    // The organizer breaks ties within a role, but never outranks a higher role.
+    const rank = hostRolePriority.findIndex((role) => roles.some((entry) => entry === role));
+    return rank >= 0 ? [{ id: person.id, rank }] : [];
   }).sort((a, b) => a.rank - b.rank || Number(b.id === responsible) - Number(a.id === responsible) || a.id.localeCompare(b.id))[0]?.id;
 }
 

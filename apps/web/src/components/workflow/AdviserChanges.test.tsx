@@ -104,6 +104,50 @@ async function fill(
 }
 
 describe("adviser assignment controls", () => {
+  it.each(["SOLO", "GROUP"])(
+    "identifies affected researchers in the queue and review dialog for %s projects",
+    async (participationMode) => {
+      const researchers = [
+        {
+          id: "researcher",
+          firstName: "Jimuel",
+          lastName: "Castro",
+          email: "jimuel@test.invalid",
+        },
+      ];
+      const detail = {
+        ...request,
+        kind: "ADVISER_WITHDRAWAL",
+        research: {
+          ...request.research,
+          title: "",
+          groupName: participationMode === "GROUP" ? "Team Alpha" : "",
+          participationMode,
+          members: researchers.map((user) => ({ user })),
+        },
+      };
+      api.get.mockImplementation(async (path) =>
+        path.includes("candidates")
+          ? { candidates: [] }
+          : { requests: [detail] },
+      );
+      await render(<CoordinatorAdviserChanges />);
+      expect(host.textContent).toContain("Jimuel Castro");
+      expect(host.textContent).toContain(
+        participationMode === "SOLO" ? "Solo research project" : "Team Alpha",
+      );
+      await click("Review reassignment");
+      const dialog = host.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("Jimuel Castro");
+      expect(dialog.textContent).toContain("jimuel@test.invalid");
+      expect(dialog.textContent).toContain(
+        participationMode === "SOLO"
+          ? "Individual researcher"
+          : "Research group",
+      );
+      expect(dialog.textContent).toContain("Previous adviser");
+    },
+  );
   it("requires a reason before a leader can submit and shows the pending state afterwards", async () => {
     api.post.mockImplementation(async () => {
       api.get.mockResolvedValue({ requests: [request] });

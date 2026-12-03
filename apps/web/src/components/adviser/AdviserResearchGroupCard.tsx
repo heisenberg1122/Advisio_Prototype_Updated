@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { StatusDot, type StatusTone } from "@/components/ui/advisio";
+import { researchPeopleLabel, type ResearchParticipation } from "@/lib/research-participation";
 
-interface AdviserResearchGroupCardProps {
+interface AdviserResearchGroupCardProps extends ResearchParticipation {
   href: string;
   title: string;
   groupName: string;
@@ -44,6 +45,7 @@ export function AdviserResearchGroupCard({
   pendingTasks,
   leader,
   className,
+  participationMode,
 }: AdviserResearchGroupCardProps) {
   const normalizedProgress = Math.min(100, Math.max(0, progress));
 
@@ -103,7 +105,7 @@ export function AdviserResearchGroupCard({
 
       <div className="flex items-center justify-between gap-3 border-t border-[var(--color-border)] pt-3 text-sm text-[var(--color-text-secondary)]">
         <span className="min-w-0 truncate">
-          {memberCount} members · lead {leader}
+          {researchPeopleLabel({ participationMode }, memberCount, leader)}
         </span>
         {pendingTasks ? (
           <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--color-warning)_16%,var(--color-surface))] px-2.5 py-0.5 text-[12.5px] font-semibold text-[var(--au-waiting)]">

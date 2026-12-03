@@ -8,8 +8,9 @@ import {
   readableAdviserGroupStatus,
 } from "./AdviserResearchGroupCard";
 import "./advisees-workspace.css";
+import { researchPeopleLabel, type ResearchParticipation } from "@/lib/research-participation";
 
-export type AdviseeGroup = {
+export type AdviseeGroup = ResearchParticipation & {
   id: string;
   groupName: string;
   projectTitle?: string;
@@ -37,7 +38,7 @@ const SORT_OPTIONS: Array<{ value: Sort; label: string }> = [
   { value: "pending", label: "Most pending first" },
   { value: "progress-asc", label: "Lowest progress first" },
   { value: "progress-desc", label: "Highest progress first" },
-  { value: "name", label: "Group name A–Z" },
+  { value: "name", label: "Researcher or group A–Z" },
 ];
 
 const SORT_KEY = "advisio:adviser-advisees-sort";
@@ -107,7 +108,7 @@ function SortMenu({ value, onChange }: { value: Sort; onChange: (value: Sort) =>
         <i className={`ti ti-chevron-${open ? "up" : "down"}`} aria-hidden="true" />
       </button>
       {open && (
-        <div className="aw-sort-menu" role="menu" aria-label="Sort groups" onKeyDown={moveFocus}>
+        <div className="aw-sort-menu" role="menu" aria-label="Sort projects" onKeyDown={moveFocus}>
           {SORT_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -176,25 +177,25 @@ export function AdviserAdviseesWorkspace({
   }, [advisees, filter, sort]);
 
   const summary = !advisees.length
-    ? "View your research groups, track progress, and open their workspaces."
+    ? "View your research projects, track progress, and open their workspaces."
     : countsLoading
-      ? "Checking pending work across your research groups…"
+      ? "Checking pending work across your research projects…"
       : totalPending && busiestGroup
-      ? `${totalPending} ${totalPending === 1 ? "task is" : "tasks are"} pending across ${attentionGroups.length} ${attentionGroups.length === 1 ? "group" : "groups"}. ${busiestGroup.groupName} has the most.`
-      : "No tasks are pending across your research groups.";
+      ? `${totalPending} ${totalPending === 1 ? "task is" : "tasks are"} pending across ${attentionGroups.length} ${attentionGroups.length === 1 ? "project" : "projects"}. ${busiestGroup.groupName} has the most.`
+      : "No tasks are pending across your research projects.";
 
   const counts: Array<{ label: string; value: number; target: Filter; waiting?: boolean }> = [
-    { label: "Groups", value: advisees.length, target: "all" },
+    { label: "Projects", value: advisees.length, target: "all" },
     { label: "Pending", value: totalPending, target: "attention", waiting: totalPending > 0 },
     { label: "Completed", value: completedGroups.length, target: "completed" },
   ];
 
   const emptyFilterText =
     countsLoading
-      ? { title: "Checking your groups…", text: "Pending work is still loading." }
+      ? { title: "Checking your projects…", text: "Pending work is still loading." }
       : filter === "attention"
-      ? { title: "Nothing needs attention", text: "No active group has pending tasks right now." }
-      : { title: "No completed groups yet", text: "Groups appear here once their research workflow is finished." };
+      ? { title: "Nothing needs attention", text: "No active project has pending tasks right now." }
+      : { title: "No completed projects yet", text: "Projects appear here once their research workflow is finished." };
 
   return (
     <div className="adviser-overview mx-auto flex w-full max-w-[1360px] flex-col gap-6">
@@ -209,7 +210,7 @@ export function AdviserAdviseesWorkspace({
                 data-guide={!loading && !error ? "adviser-group-list" : undefined}
                 data-guide-empty={advisees.length === 0}
               >
-                Your research groups
+                Your research projects
               </span>
             </h1>
             <p>{summary}</p>
@@ -222,7 +223,7 @@ export function AdviserAdviseesWorkspace({
                 className="adviser-overview__workload-item"
                 data-waiting={item.waiting ? "true" : undefined}
                 aria-pressed={filter === item.target}
-                title={`Show ${item.target === "all" ? "all groups" : item.target === "attention" ? "groups that need attention" : "completed groups"}`}
+                title={`Show ${item.target === "all" ? "all projects" : item.target === "attention" ? "projects that need attention" : "completed projects"}`}
                 onClick={() => setFilter(item.target)}
               >
                 <span className="adviser-overview__metric-value">{error || (countsLoading && item.target !== "all") ? "—" : item.value}</span>
@@ -248,7 +249,7 @@ export function AdviserAdviseesWorkspace({
             <i className="ti ti-file-search" aria-hidden="true" /> Review documents
           </button>
           <button type="button" className="adviser-overview__hero-secondary" onClick={() => onNavigate("group-chats")}>
-            <i className="ti ti-messages" aria-hidden="true" /> Message groups
+            <i className="ti ti-messages" aria-hidden="true" /> Message advisees
           </button>
           <button type="button" className="adviser-overview__hero-secondary" onClick={() => onNavigate("progress")}>
             <i className="ti ti-chart-line" aria-hidden="true" /> Track progress
@@ -263,7 +264,7 @@ export function AdviserAdviseesWorkspace({
               layout="page"
               tone="problem"
               icon="ti-alert-triangle"
-              title="We couldn’t load your research groups"
+              title="We couldn’t load your research projects"
               text="Your connection may have dropped. Try again in a moment."
               action={<button type="button" className="aw-retry" onClick={onRetry}>Try again</button>}
             />
@@ -271,8 +272,8 @@ export function AdviserAdviseesWorkspace({
             <EmptyNote
               layout="page"
               icon="ti-users"
-              title={loading ? "Loading your research groups…" : "No research groups yet"}
-              text={loading ? undefined : "Research groups appear here after you accept their adviser requests."}
+              title={loading ? "Loading your research projects…" : "No research projects yet"}
+              text={loading ? undefined : "Research projects appear here after you accept their adviser requests."}
             />
           )}
         </div>
@@ -280,7 +281,7 @@ export function AdviserAdviseesWorkspace({
         <>
           <div className="aw-tools">
             <SegmentedSwitch<Filter>
-              label="Filter research groups"
+              label="Filter research projects"
               value={filter}
               onChange={setFilter}
               options={[
@@ -312,7 +313,7 @@ export function AdviserAdviseesWorkspace({
             </div>
           </div>
           <p className="sr-only" role="status">
-            Showing {visible.length} of {advisees.length} groups.
+            Showing {visible.length} of {advisees.length} projects.
           </p>
 
           {!visible.length ? (
@@ -323,7 +324,7 @@ export function AdviserAdviseesWorkspace({
                 icon={filter === "attention" ? "ti-circle-check" : "ti-flag"}
                 title={emptyFilterText.title}
                 text={emptyFilterText.text}
-                action={<button type="button" className="aw-retry" onClick={() => setFilter("all")}>Show all groups</button>}
+                action={<button type="button" className="aw-retry" onClick={() => setFilter("all")}>Show all projects</button>}
               />
             </div>
           ) : view === "cards" ? (
@@ -333,6 +334,7 @@ export function AdviserAdviseesWorkspace({
                   key={group.id}
                   title={group.projectTitle || "Research Study"}
                   groupName={group.groupName}
+                  participationMode={group.participationMode}
                   status={group.status}
                   currentStage={group.currentStage}
                   progress={group.progress}
@@ -348,9 +350,9 @@ export function AdviserAdviseesWorkspace({
                 data-md={visible.length % 2}
                 data-xl={(3 - (visible.length % 3)) % 3}
                 style={{ "--aw-xl-span": (3 - (visible.length % 3)) % 3 } as React.CSSProperties}
-                aria-label="All groups at a glance"
+                aria-label="All projects at a glance"
               >
-                <h2>All groups at a glance</h2>
+                <h2>All projects at a glance</h2>
                 <p>Across everything you advise.</p>
                 <div className="aw-glance-stats">
                   <div>
@@ -393,7 +395,7 @@ export function AdviserAdviseesWorkspace({
                           <span className="aw-mono" aria-hidden="true">{adviserGroupInitial(group.groupName)}</span>
                           <span className="aw-group-text">
                             <strong title={title}>{title}</strong>
-                            <small>{group.groupName} · {group.members.length} members · lead {group.leader}</small>
+                            <small>{researchPeopleLabel(group, group.members.length, group.leader)}</small>
                           </span>
                         </span>
                         <span className="aw-stage" title={group.currentStage}>{group.currentStage}</span>

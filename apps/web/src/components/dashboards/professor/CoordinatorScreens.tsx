@@ -3,12 +3,13 @@ import { EmptyNote, StatusDot, type StatusTone } from "@/components/ui/advisio";
 import { MiniProgress, ProgressRing, progressTone, type ProgressTone } from "@/components/dashboards/RoleHomeParts";
 import { FilterChips, RoleBand, SearchField, ViewSwitch, initials, plural, useScreenView } from "@/components/dashboards/RoleScreenParts";
 import { formatMilestoneTarget } from "@/lib/workflow-deadlines";
+import { isSoloResearch } from "@/lib/research-participation";
 
 const statusLabel = (status: string) => (status === "revision" ? "Revision" : status === "completed" ? "Completed" : "In progress");
 const statusTone = (status: string): StatusTone => (status === "revision" ? "waiting" : status === "completed" ? "done" : "brand");
 const toneForBand = (tone: StatusTone) => (tone === "brand" ? undefined : tone);
 const adviserName = (project: any) => (project.adviser ? `${project.adviser.firstName} ${project.adviser.lastName}` : null);
-const researcherText = (project: any) => (project.researchers.length === 1 ? "Individual" : `${project.researchers.length} researchers`);
+const researcherText = (project: any) => (isSoloResearch(project) ? "Individual" : `Group · ${project.researchers.length} researchers`);
 
 function NoMatch({ title, text }: { title: string; text: string }) {
   return (
@@ -20,6 +21,7 @@ function NoMatch({ title, text }: { title: string; text: string }) {
 
 export function CoordinatorProjects({
   projects,
+  reassignmentRequests,
   search,
   setSearch,
   loading,
@@ -33,6 +35,7 @@ export function CoordinatorProjects({
   onRemove,
 }: {
   projects: any[];
+  reassignmentRequests?: React.ReactNode;
   search: string;
   setSearch: (value: string) => void;
   loading: boolean;
@@ -77,9 +80,9 @@ export function CoordinatorProjects({
         eyebrow="Course workspace"
         title="Research projects"
         titleId="coordinator-projects-title"
-        meta={projects.length ? `${plural(projects.length, "group", "groups")} across your workflows · ${plural(count("revision"), "group is", "groups are")} in revision` : "Manage registered projects across your workflows."}
+        meta={projects.length ? `${plural(projects.length, "project", "projects")} across your workflows · ${plural(count("revision"), "project is", "projects are")} in revision` : "Manage registered projects across your workflows."}
         counts={[
-          { label: "Groups", value: projects.length },
+          { label: "Projects", value: projects.length },
           { label: "Researchers", value: projects.reduce((total, project) => total + project.researchers.length, 0) },
           { label: "In revision", value: count("revision"), tone: count("revision") ? "waiting" : undefined },
           { label: "Completed", value: count("completed") },
@@ -87,6 +90,7 @@ export function CoordinatorProjects({
         countsLabel="Research project summary"
         primary={canManageParticipants ? { label: "Manage participants", phoneLabel: "Manage", icon: "ti-users-plus", onClick: onManageParticipants } : undefined}
       />
+      {reassignmentRequests}
       {errored && (
         <div className="rs-empty-card" role="alert">
           <EmptyNote layout="row" tone="problem" icon="ti-alert-circle" title="Dashboard data could not be loaded" text="Check the API connection and try again." />

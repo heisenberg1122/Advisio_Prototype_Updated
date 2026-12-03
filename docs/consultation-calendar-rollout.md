@@ -43,12 +43,35 @@ the **same Google organizer** with its existing Calendar scope and
 also be able to read actual times for their existing Calendar-created meetings.
 Keep the replacement refresh token in the existing Calendar secret.
 
-Set `GOOGLE_MEET_COHOST_ENABLED=true` after verifying the grant in staging.
-For new automatic links with an eligible faculty invitee, Advisio creates a
-restricted Meet room, assigns the faculty co-host, and attaches the room link to
-the Calendar invitation. The co-host signs into Meet with the Google account
-matching their Advisio email. Verify with a student and a co-host while the shared
-organizer is absent. Existing rooms keep their links and original host settings.
+Automatic faculty hosting is enabled by default. Verify the grant and the
+organizer's co-host eligibility in staging before deploying this behavior, and
+replace any existing `GOOGLE_MEET_COHOST_ENABLED=false` setting with `true`.
+For new automatic links with a faculty invitee, Advisio creates a restricted Meet
+room and assigns the highest-ranked invited faculty member in the project's
+college: **Dean → Research Coordinator → Panelist → Adviser**. Student attendance
+does not change that order. A student and adviser consultation therefore selects
+the adviser. The consultation approver (or creator when there is no approver)
+breaks ties within a role, followed by a stable user ID order. The same selection
+determines which faculty participant may complete the Advisio session.
+
+The shared Google account remains the original organizer; the selected faculty
+member receives Google's `COHOST` role, not ownership of the organizer's account
+or calendar. Advisio publishes the room to invitees only after assignment succeeds.
+If hosting is explicitly disabled or Google rejects the required authorization or
+assignment, new automatic faculty meetings remain in setup and report an error;
+there is no fallback to an organizer-only room. Correct the configuration and retry
+the consultation. A saved room is reused when retrying a failed co-host assignment.
+
+The co-host signs into Meet with the Google account matching their invited Advisio
+email and joins the room to handle admission requests **inside Google Meet**.
+Signing into Advisio alone does not sign into Google or establish a Meet identity.
+Students should also use their invited Google account. Anonymous guests still
+require admission and may be blocked by Google account or organization policies.
+Verify with a student and a co-host while the shared organizer is absent.
+Existing Calendar-created rooms and manually supplied links keep their links and
+original host settings; this change does not transfer their ownership or silently
+replace their room. The original organizer must configure a co-host where supported,
+or the consultation must be recreated using automatic faculty hosting.
 
 After the call, open its consultation record and verify that the actual times
 match Meet's conference record. Google only returns conference records accessible

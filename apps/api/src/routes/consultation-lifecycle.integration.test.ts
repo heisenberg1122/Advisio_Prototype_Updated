@@ -164,6 +164,7 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     expect(openings.data.slots).toContain("2098-07-12T01:00:00.000Z");
     expect(openings.data.slots).not.toContain(dates.scheduledStart);
     expect(openings.data.slots).not.toContain("2098-07-12T02:30:00.000Z");
+    expect(openings.data.slots.every((time: string) => +new Date(time) + 3_600_000 <= +new Date("2098-07-12T16:00:00+08:00"))).toBe(true);
     expect((await request(outsider, availability)).status).toBe(403);
     expect((await request(student, availability.replace(adviser.id, panelist.id))).status).toBe(404);
     expect(googleCalendarService.createMeetConsultation).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
@@ -318,9 +319,10 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
   });
 
   it("keeps simultaneous requests from three groups separate and books one adviser slot", async () => {
+    const requestSlot = (hour: number) => ({ scheduledStart: new Date(Date.UTC(2098, 6, 13, hour - 8)).toISOString(), scheduledEnd: new Date(Date.UTC(2098, 6, 13, hour - 7)).toISOString() });
     const groups = [{ researchId: projectId, researcher: student }, ...otherGroups];
     const submitted = await Promise.all(groups.map(({ researchId, researcher }) =>
-      add(researcher, schedule("Same adviser time", [], { ...slot(10), researchId, adviserId: adviser.id })),
+      add(researcher, schedule("Same adviser time", [], { ...requestSlot(10), researchId, adviserId: adviser.id })),
     ));
     expect(submitted.map(({ status }) => status)).toEqual([201, 201, 201]);
     expect(submitted.every(({ data }) => data.consultation.status === "requested")).toBe(true);
@@ -333,19 +335,27 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     const denied = ids.filter((_, index) => approved[index].status === 409);
     expect(await prisma.consultation.count({ where: { id: { in: denied }, status: "REQUESTED" } })).toBe(2);
 
-    const next = await approve(adviser, denied[0], slot(11));
+    const next = await approve(adviser, denied[0], requestSlot(11));
     expect(next.status).toBe(200);
-    expect(next.data.consultation.scheduledStart).toBe(slot(10).scheduledEnd);
+    expect(next.data.consultation.scheduledStart).toBe(requestSlot(10).scheduledEnd);
     const overlap = await change(adviser, next.data.consultation.id, {
-      action: "reschedule", scheduledStart: "2098-07-12T10:30:00.000Z", scheduledEnd: slot(11).scheduledEnd,
+      action: "reschedule", scheduledStart: "2098-07-13T02:30:00.000Z", scheduledEnd: requestSlot(11).scheduledEnd,
     });
     expect(overlap.status).toBe(409);
     expect(googleCalendarService.updateConsultation).not.toHaveBeenCalled();
 
     const { researchId, researcher } = otherGroups[0];
-    const direct = { ...slot(10), researchId };
+    const direct = { ...requestSlot(10), researchId };
     expect((await add(coordinator, schedule("Already booked adviser", [researcher.id, adviser.id], direct))).status).toBe(409);
     expect((await add(coordinator, schedule("Separate appointment", [researcher.id], direct))).status).toBe(201);
+  });
+
+  it("rejects researcher requests outside the complete 8 AM to 4 PM window", async () => {
+    for (const [start, end] of [["07:30", "08:30"], ["15:30", "16:30"], ["16:00", "17:00"]]) {
+      const result = await add(student, schedule("Outside consultation hours", [], { adviserId: adviser.id, scheduledStart: `2098-07-14T${start}:00+08:00`, scheduledEnd: `2098-07-14T${end}:00+08:00` }));
+      expect(result.status).toBe(400);
+      expect(result.data.error).toContain("finish by 4:00 PM");
+    }
   });
 
   it("queues Calendar cancellation when the assigned adviser withdraws", async () => {

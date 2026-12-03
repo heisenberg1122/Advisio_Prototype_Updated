@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { consultationDayWindow, withinConsultationHours, CONSULTATION_HOURS_LABEL } from "@research-management/shared/src/consultation-hours";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { Prisma, prisma } from "../lib/prisma.js";
@@ -244,8 +245,7 @@ router.get("/availability", requireAuth, asyncHandler(async (req, res) => {
   }, 1);
   if (!assigned.length) throw consultationError(404, "This adviser is not assigned to your project.");
 
-  const start = new Date(`${date.data}T08:00:00+08:00`);
-  const end = new Date(`${date.data}T17:00:00+08:00`);
+  const { start, end } = consultationDayWindow(date.data, duration);
   const reservations = await consultationReservations(prisma, [adviserId], { start, end });
   const slots = [];
   const durationMs = duration * 60_000;
@@ -343,6 +343,9 @@ router.post("/", requireAuth, asyncHandler(async (req, res) => {
   const existing = () => prisma.consultation.findUnique({ where: { requestKey }, include: consultationInclude });
   let row = await existing();
   if (!row) {
+    if (request && (range.start <= now || !withinConsultationHours(range.start, range.end))) {
+      throw consultationError(400, `Choose a future consultation within ${CONSULTATION_HOURS_LABEL}. The session must finish by 4:00 PM.`);
+    }
     if (range.end <= now) throw consultationError(400, "Choose a consultation end time in the future.");
     if (adviserId) {
       const advisers = await findConsultationRecipients(project, false, {

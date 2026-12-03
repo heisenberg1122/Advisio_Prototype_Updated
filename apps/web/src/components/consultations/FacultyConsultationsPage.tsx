@@ -13,6 +13,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { ConsultationMeetingForm, type ConsultationProject } from "./ConsultationMeetingForm";
 import { ConsultationActions, joinConsultation, type ManagedConsultation } from "./ConsultationActions";
 import { ConsultationRecordButton } from "./ConsultationRecordButton";
+import { ConsultationMeetAccess } from "./ConsultationMeetAccess";
 
 type Workspace = "coordinator" | "panelist" | "dean";
 
@@ -319,7 +320,7 @@ function ConsultationWorkspace({ workspace, scope, viewerId }: { workspace: Work
                         {" – "}
                         <time dateTime={item.scheduledEnd}>{timeOnly.format(new Date(item.scheduledEnd))}</time>
                         {history && <span className="mt-1 block">Current adviser · {advisers || "Unassigned"}</span>}
-                        {meeting && item.meetCoHostName && <span className="mt-1 block">Meet co-host · {item.meetCoHostName}</span>}
+                        {meeting && <ConsultationMeetAccess coHostName={item.meetCoHostName} />}
                       </>
                     }
                     end={

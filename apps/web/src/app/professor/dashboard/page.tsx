@@ -316,6 +316,7 @@ function ProfessorDashboardContent() {
         .filter((p: any) => p.status !== "ARCHIVED" && p.workflowInstance)
         .map((p: any) => ({
           id: p.id,
+          participationMode: p.participationMode,
           workflowDraft: p.workflowDraft,
           registeredAt: p.registeredAt,
           title: p.title,
@@ -327,11 +328,11 @@ function ProfessorDashboardContent() {
           academicYear: p.academicYear || null,
           members: p.members || [],
           researchers: (p.members || []).filter((member: any) =>
-            ["LEADER", "MEMBER"].includes(member.projectRole),
+            ["LEADER", "MEMBER"].includes(member.projectRole) && !member.leftAt,
           ),
           adviser:
             (p.members || []).find(
-              (member: any) => member.projectRole === "ADVISER",
+              (member: any) => member.projectRole === "ADVISER" && !member.leftAt,
             )?.user || null,
           currentStage: p.workflowInstance?.currentStage || null,
           workflowId: p.workflowInstance?.workflowId || null,
@@ -4791,9 +4792,9 @@ function ProfessorDashboardContent() {
               />
             ) : (
               <>
-              {user?.roles.includes("RESEARCH_COORDINATOR") && <CoordinatorAdviserChanges />}
               <CoordinatorProjects
                 projects={registeredProjects}
+                reassignmentRequests={user?.roles.includes("RESEARCH_COORDINATOR") ? <CoordinatorAdviserChanges /> : undefined}
                 search={monitoringSearch}
                 setSearch={setMonitoringSearch}
                 loading={projectsLoading || workflowsLoading || enrollmentsLoading}

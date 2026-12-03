@@ -2,6 +2,10 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { Modal } from "@/components/ui/Modal";
+import {
+  isSoloResearch,
+  researchProjectLabel,
+} from "@/lib/research-participation";
 
 type Person = {
   id: string;
@@ -19,8 +23,41 @@ type Change = {
   adviser: Person;
   replacement?: Person;
   requestedBy: Person;
-  research: { id: string; title: string; groupName?: string };
+  research: {
+    id: string;
+    title: string;
+    groupName?: string;
+    participationMode?: "SOLO" | "GROUP";
+    members?: { user: Person }[];
+  };
 };
+function AffectedResearchers({ research }: { research: Change["research"] }) {
+  const people = research.members?.map((member) => member.user) || [];
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="font-semibold">
+        {isSoloResearch(research) ? "Individual researcher" : "Research group"}
+      </p>
+      {people.length ? (
+        <ul aria-label="Affected researchers">
+          {people.map((person) => (
+            <li key={person.id}>
+              {name(person)}{" "}
+              <span className="text-[var(--color-text-secondary)]">
+                · {person.email}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>
+          Researcher information is unavailable. Open the project workspace to
+          review its members.
+        </p>
+      )}
+    </div>
+  );
+}
 export function AdviserAssignmentNotice({
   change,
 }: {
@@ -256,7 +293,7 @@ function ChangeReview({
         if (!saving) onClose();
       }}
       title="Review adviser reassignment"
-      subtitle={request.research.groupName || request.research.title}
+      subtitle={researchProjectLabel(request.research)}
       footer={
         <div className="flex justify-end gap-2">
           <button
@@ -287,11 +324,21 @@ function ChangeReview({
         </div>
       }
     >
-      <p className="text-sm">
+      <AffectedResearchers research={request.research} />
+      <p className="mt-3 text-sm">
         {request.kind === "ADVISER_WITHDRAWAL"
           ? "Previous adviser"
           : "Current adviser"}
         : {name(request.adviser)}
+      </p>
+      <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+        {request.kind === "ADVISER_WITHDRAWAL"
+          ? "Assignment ended"
+          : "Change requested"}
+        :{" "}
+        {new Date(request.createdAt).toLocaleString("en-PH", {
+          timeZone: "Asia/Manila",
+        })}
       </p>
       <p className="mt-3 whitespace-pre-wrap">{request.reason}</p>
       {request.kind === "STUDENT_CHANGE" && (
@@ -348,8 +395,9 @@ function ChangeReview({
             </p>
           )}
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Approval assigns the selected adviser and notifies the group and
-            advisers. Future consultations with the previous adviser are
+            Approval assigns the selected adviser and notifies the{" "}
+            {isSoloResearch(request.research) ? "researcher" : "research group"}{" "}
+            and advisers. Future consultations with the previous adviser are
             cancelled; past records remain.
           </p>
         </div>
@@ -419,8 +467,9 @@ export function CoordinatorAdviserChanges() {
           >
             <div className="min-w-0">
               <p className="font-semibold">
-                {request.research.groupName || request.research.title}
+                {researchProjectLabel(request.research)}
               </p>
+              <AffectedResearchers research={request.research} />
               <p className="text-sm">
                 {request.kind === "ADVISER_WITHDRAWAL"
                   ? "Adviser ended assignment"

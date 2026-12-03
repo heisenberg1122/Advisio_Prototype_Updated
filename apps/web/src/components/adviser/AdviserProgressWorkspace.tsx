@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from "react";
 import Link from "next/link";
 import { EmptyNote } from "@/components/ui/advisio";
 import "./progress-workspace.css";
+import { isSoloResearch, researchPeopleLabel, researchMessageLabel, type ResearchParticipation } from "@/lib/research-participation";
 
 type ProgressTask = {
   id: string;
@@ -14,7 +15,7 @@ type ProgressTask = {
   } | null;
 };
 
-export type ProgressGroup = {
+export type ProgressGroup = ResearchParticipation & {
   id: string;
   groupName: string;
   projectTitle?: string;
@@ -94,15 +95,15 @@ export function AdviserProgressWorkspace({
   const furthestBehind = groups.find((group) => !isComplete(group));
 
   const summary = !groups.length
-    ? "Follow each research group’s progress through its requirements."
+    ? "Follow each research project’s progress through its requirements."
     : countsLoading
-      ? "Checking progress across your research groups…"
+      ? "Checking progress across your research projects…"
       : furthestBehind
         ? `${furthestBehind.groupName} is furthest behind at ${clamp(furthestBehind.progress)}%. Average progress is ${average}%.`
-        : `Every research group is complete. Average progress is ${average}%.`;
+        : `Every research project is complete. Average progress is ${average}%.`;
 
   const counts = [
-    { label: "Groups", value: String(groups.length) },
+    { label: "Projects", value: String(groups.length) },
     { label: "Average", value: countsLoading ? "—" : `${average}%` },
     { label: "In progress", value: countsLoading ? "—" : String(inProgress), waiting: !countsLoading && inProgress > 0 },
     { label: "Completed", value: countsLoading ? "—" : String(completed) },
@@ -121,7 +122,7 @@ export function AdviserProgressWorkspace({
         <header className="adviser-overview__hero-heading">
           <div>
             <p className="adviser-overview__eyebrow">Advisee management</p>
-            <h1 id="adviser-progress-title" data-guide={!loading && !error && !groups.length ? "adviser-progress-empty" : undefined}>Group progress</h1>
+            <h1 id="adviser-progress-title" data-guide={!loading && !error && !groups.length ? "adviser-progress-empty" : undefined}>Research progress</h1>
             <p>{summary}</p>
           </div>
           <dl className="adviser-overview__workload ap-counts" aria-label="Progress summary">
@@ -138,7 +139,7 @@ export function AdviserProgressWorkspace({
             <i className="ti ti-users" aria-hidden="true" /> My advisees
           </button>
           <button type="button" className="adviser-overview__hero-secondary" onClick={() => onNavigate("group-chats")}>
-            <i className="ti ti-messages" aria-hidden="true" /> Message groups
+            <i className="ti ti-messages" aria-hidden="true" /> Message advisees
           </button>
         </div>
       </section>
@@ -150,7 +151,7 @@ export function AdviserProgressWorkspace({
               layout="page"
               tone="problem"
               icon="ti-alert-triangle"
-              title="We couldn’t load your research groups"
+              title="We couldn’t load your research projects"
               text="Your connection may have dropped. Try again in a moment."
               action={<button type="button" className="ap-secondary" onClick={onRetry}>Try again</button>}
             />
@@ -158,8 +159,8 @@ export function AdviserProgressWorkspace({
             <EmptyNote
               layout="page"
               icon="ti-chart-line"
-              title={loading ? "Loading your research groups…" : "No research groups to track yet"}
-              text={loading ? undefined : "Progress appears here after you accept a group’s adviser request."}
+              title={loading ? "Loading your research projects…" : "No research projects to track yet"}
+              text={loading ? undefined : "Progress appears here after you accept a project’s adviser request."}
             />
           )}
         </div>
@@ -203,8 +204,8 @@ export function AdviserProgressWorkspace({
                   <b>{selectedProgress}%</b>
                 </span>
                 <div>
-                  <p className="ap-group-name">{selected.groupName}</p>
-                  <p>{selected.members.length} members · lead {selected.leader}</p>
+                  <p className="ap-group-name">{isSoloResearch(selected) ? "Individual research" : selected.groupName}</p>
+                  <p>{researchPeopleLabel(selected, selected.members.length, selected.leader)}</p>
                   <p>Current stage: {selected.currentStage}</p>
                 </div>
               </div>
@@ -214,7 +215,7 @@ export function AdviserProgressWorkspace({
                   <i className="ti ti-folder-open" aria-hidden="true" /> Open workspace
                 </Link>
                 <button type="button" className="ap-secondary" onClick={() => onNavigate("group-chats")}>
-                  <i className="ti ti-messages" aria-hidden="true" /> Message group
+                  <i className="ti ti-messages" aria-hidden="true" /> {researchMessageLabel(selected)}
                 </button>
               </div>
               <dl className="ap-stats">
@@ -251,7 +252,7 @@ export function AdviserProgressWorkspace({
                   ))}
                 </ol>
               ) : (
-                <EmptyNote layout="row" icon="ti-list-check" title="No requirements set up yet" text="This group’s workflow doesn’t have submission requirements." />
+                <EmptyNote layout="row" icon="ti-list-check" title="No requirements set up yet" text={isSoloResearch(selected) ? "This researcher’s workflow doesn’t have submission requirements." : "This group’s workflow doesn’t have submission requirements."} />
               )}
             </div>
           </section>

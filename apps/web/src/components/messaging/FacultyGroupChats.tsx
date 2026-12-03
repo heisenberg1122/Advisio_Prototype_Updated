@@ -396,7 +396,7 @@ export function FacultyGroupChats({ triggerToast }: { triggerToast?: (message: s
       <header className="gc-band">
         {seal && <img className="gc-seal" src={seal} alt="" aria-hidden="true" draggable={false} />}
         <div>
-          <p><strong id="gc-title">Messages</strong> · Group chats with your {canCreate ? "research groups and colleagues" : "team and adviser"}</p>
+          <p><strong id="gc-title">Messages</strong> · Conversations with your {canCreate ? "researchers and colleagues" : "research team and adviser"}</p>
           <h1>{bandStatus}</h1>
         </div>
       </header>
@@ -669,7 +669,7 @@ export function FacultyGroupChats({ triggerToast }: { triggerToast?: (message: s
                         {chat.title}
                       </span>
                       <span className="mt-0.5 block truncate text-sm text-[var(--color-text-secondary)]">
-                        {memberCount} member{memberCount !== 1 ? "s" : ""} · {chat.isFacultyOnly ? "Faculty" : "Research group"}
+                        {memberCount} participant{memberCount !== 1 ? "s" : ""} · {chat.isFacultyOnly ? "Faculty" : "Research conversation"}
                       </span>
                     </span>
                     {chat.unreadCount > 0 ? (

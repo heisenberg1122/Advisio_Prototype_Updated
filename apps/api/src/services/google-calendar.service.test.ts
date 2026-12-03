@@ -26,6 +26,54 @@ function mockCalendar() {
 }
 
 describe("consultation Google Calendar integration", () => {
+  it("does not create a faculty meeting without automatic hosting configured", async () => {
+    const { events, wait } = mockCalendar();
+    const service = new GoogleCalendarService(
+      { events } as unknown as NonNullable<ConstructorParameters<typeof GoogleCalendarService>[0]>,
+      "primary", wait, null,
+    );
+    events.get.mockRejectedValue(providerError(404));
+    await expect(service.createMeetConsultation(eventId, {
+      ...details, coHost: { email: details.attendees[0].email, displayName: "Assigned Adviser" },
+    })).rejects.toThrow("Automatic faculty hosting is unavailable");
+    expect(events.insert).not.toHaveBeenCalled();
+    expect(events.patch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed co-host assignment unpublished and retries the same room", async () => {
+    const { events, wait, event } = mockCalendar();
+    const createRoom = vi.fn().mockResolvedValue({ name: "spaces/safeSpace", meetingUri: meetingUrl });
+    const setCoHost = vi.fn().mockRejectedValueOnce(providerError(403)).mockResolvedValue(undefined);
+    const service = new GoogleCalendarService(
+      { events } as unknown as NonNullable<ConstructorParameters<typeof GoogleCalendarService>[0]>,
+      "primary", wait, { createRoom, setCoHost } as unknown as GoogleMeetHostService,
+    );
+    const managed = { ...event, extendedProperties: { private: {
+      advisioConsultation: eventId, advisioMeetSpace: "spaces/safeSpace", advisioMeetUrl: meetingUrl,
+    } } };
+    events.get.mockRejectedValueOnce(providerError(404)).mockResolvedValue({ data: managed });
+    events.insert.mockResolvedValue({ data: managed });
+    const options = { ...details, coHost: { email: details.attendees[0].email, displayName: "Assigned Adviser" } };
+    await expect(service.createMeetConsultation(eventId, options)).rejects.toThrow("could not update the co-host");
+    expect(events.patch).not.toHaveBeenCalled();
+    await expect(service.createMeetConsultation(eventId, options)).resolves.toMatchObject({ coHostName: "Assigned Adviser" });
+    expect(createRoom).toHaveBeenCalledTimes(1);
+    expect(events.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves manually supplied rooms without claiming faculty hosting", async () => {
+    const { events, wait, event } = mockCalendar();
+    const service = new GoogleCalendarService(
+      { events } as unknown as NonNullable<ConstructorParameters<typeof GoogleCalendarService>[0]>,
+      "primary", wait, null,
+    );
+    events.get.mockResolvedValue({ data: event });
+    await expect(service.createMeetConsultation(eventId, {
+      ...details, manualMeetingUrl: meetingUrl,
+      coHost: { email: details.attendees[0].email, displayName: "Assigned Adviser" },
+    })).resolves.toEqual({ eventId, meetingUrl });
+  });
+
   it("assigns the chosen co-host before publishing the new room to invitees", async () => {
     const { events, wait, event } = mockCalendar();
     const createRoom = vi.fn().mockResolvedValue({ name: "spaces/safeSpace", meetingUri: meetingUrl });
