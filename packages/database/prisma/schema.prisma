@@ -611,6 +611,7 @@ model User {
   defenseEventsCreated      DefenseEvent[]             @relation("DefenseEventCreator")
   defenseInvitations        DefenseInvitation[]
   researcherProfile         ResearcherProfile?
+  academicSelfReport        AcademicSelfReport?
   facultyProfile            FacultyProfile?
   calendarEventsCreated     CalendarEvent[]            @relation("CalendarEventCreator")
   calendarEventInvitations  CalendarEventParticipant[]
@@ -693,6 +694,16 @@ model CollegeMembership {
   @@index([collegeId])
   @@index([programId, collegeId])
   @@map("college_memberships")
+}
+
+model AcademicSelfReport {
+  userId String @id @map("user_id") @db.Uuid
+  yearLevel String @default("") @map("year_level") @db.VarChar(50)
+  section String @default("") @db.VarChar(50)
+  interests String[] @default([])
+  updatedAt DateTime @updatedAt @map("updated_at")
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("academic_self_reports")
 }
 
 model ResearcherProfile {
@@ -1045,6 +1056,7 @@ model ResearchTitleRevision {
 // ─────────────────────────────────────────────────────────────
 
 model Workflow {
+  academicDefaults Json? @map("academic_defaults")
   id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   researchTypeId  String         @map("research_type_id") @db.Uuid
   name            String         @db.VarChar(150)
@@ -1181,6 +1193,11 @@ model WorkflowStageAttachment {
 }
 
 model WorkflowEnrollment {
+  academicDetails Json? @map("academic_details")
+  academicVerifiedAt DateTime? @map("academic_verified_at")
+  academicVerifiedBy String? @map("academic_verified_by") @db.Uuid
+  isCurrentAcademic Boolean @default(false) @map("is_current_academic")
+  correctionRequest String? @map("correction_request") @db.VarChar(1000)
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workflowId String   @map("workflow_id") @db.Uuid
   userId     String   @map("user_id") @db.Uuid
@@ -2944,6 +2961,7 @@ model ChatParticipant {
 }
 
 model WorkflowAccessEntry {
+  academicApproval Json? @map("academic_approval")
   id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workflowId   String      @map("workflow_id") @db.Uuid
   userId       String      @map("user_id") @db.Uuid

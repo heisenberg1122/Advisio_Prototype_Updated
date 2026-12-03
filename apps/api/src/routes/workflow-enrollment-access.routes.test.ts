@@ -552,7 +552,7 @@ describe("removed workflow participant API access", () => {
     expect(res.statusCode).toBe(200);
     expect(db.workflowEnrollment.update).toHaveBeenCalledWith({
       where: { id: "enrollment" },
-      data: { status: "REVOKED" },
+      data: { status: "REVOKED", isCurrentAcademic: false },
     });
     expect(db.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({

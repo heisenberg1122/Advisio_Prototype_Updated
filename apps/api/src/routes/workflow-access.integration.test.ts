@@ -148,6 +148,67 @@ databaseDescribe(
         await cleanupIntegrationFixture(prisma, fixture);
       }
     }, 30000);
+    it("verifies academic snapshots only after approval and explicitly switches the current semester", async () => {
+      const first = await workflow();
+      const details = { researchCourse: "Research 1", yearLevel: "4th year", academicTerm: "First semester", academicYear: "2026-2027", section: "IT4A", effectiveFrom: null };
+      expect((await api(owner, `/${first.id}/academic-defaults`, "PATCH", details)).status).toBe(200);
+      expect((await api(other, `/${first.id}/academic-defaults`, "PATCH", details)).status).toBe(403);
+      expect((await api(outsider, `/${first.id}/academics`)).status).toBe(403);
+      const request = await api(one, `/join/${first.inviteCode}`, "POST", {});
+      expect((await api(one, "/academics/me")).body.current).toBeNull();
+      expect((await api(one, `/access/${request.body.entry.id}/decision`, "POST", { action: "approve" })).status).toBe(403);
+      expect((await api(owner, `/access/${request.body.entry.id}/decision`, "POST", { action: "approve" })).status).toBe(200);
+      const approved = (await api(one, "/academics/me")).body.current;
+      expect(approved).toMatchObject({ workflowId: first.id, academicDetails: details, academicVerifiedBy: owner });
+      await api(owner, `/${first.id}/academic-defaults`, "PATCH", { ...details, yearLevel: "3rd year" });
+      expect((await api(one, "/academics/me")).body.current.academicDetails.yearLevel).toBe("4th year");
+      const second = await workflow();
+      const next = { ...details, researchCourse: "Research 2", academicTerm: "Second semester" };
+      await api(owner, `/${second.id}/academic-defaults`, "PATCH", next);
+      const nextRequest = await api(one, `/join/${second.inviteCode}`, "POST", {});
+      await api(owner, `/access/${nextRequest.body.entry.id}/decision`, "POST", { action: "approve" });
+      const profile = (await api(one, "/academics/me")).body;
+      expect(profile.current.id).toBe(approved.id);
+      expect(profile.history).toHaveLength(2);
+      const nextEnrollment = profile.history.find((e: any) => e.workflowId === second.id);
+      expect((await api(one, `/${second.id}/enrollments/${nextEnrollment.id}/academics`, "PATCH", { details: next, makeCurrent: true })).status).toBe(403);
+      expect((await api(owner, `/${second.id}/enrollments/${approved.id}/academics`, "PATCH", { details: next, makeCurrent: true })).status).toBe(404);
+      expect((await api(owner, `/${second.id}/enrollments/${nextEnrollment.id}/academics`, "PATCH", { details: next, makeCurrent: true })).status).toBe(200);
+      expect((await api(one, "/academics/me")).body.current.academicDetails).toEqual(next);
+      expect((await api(one, "/academics/me")).body.history.find((e: any) => e.id === approved.id).academicDetails).toEqual(details);
+      expect((await api(one, "/academics/me", "PATCH", { yearLevel: "5th year", section: "IT4A", interests: [] })).status).toBe(409);
+      expect((await api(one, "/academics/me", "PATCH", { yearLevel: "4th year", section: "IT4A", interests: ["Machine learning"] })).status).toBe(200);
+      expect((await api(one, "/academics/me")).body.selfReport.interests).toEqual(["Machine learning"]);
+      expect((await api(two, `/academics/${nextEnrollment.id}/correction`, "POST", { message: "Wrong year" })).status).toBe(404);
+      expect((await api(one, `/academics/${nextEnrollment.id}/correction`, "POST", { message: "My year should be 5th year" })).status).toBe(200);
+      expect((await api(owner, `/${second.id}/enrollments/${nextEnrollment.id}/academics`, "PATCH", { details: { ...next, yearLevel: "5th year" }, makeCurrent: true })).status).toBe(200);
+      expect((await api(one, "/academics/me")).body.current).toMatchObject({ correctionRequest: null, academicDetails: { yearLevel: "5th year" } });
+    });
+    it("binds academic invitation snapshots to faculty and prevents future promotion or student overrides", async () => {
+      const w = await workflow();
+      const details = { researchCourse: "Research 2", yearLevel: "4th year", academicTerm: "Second semester", academicYear: "2026-2027", section: "IT4A", effectiveFrom: "2999-01-01" };
+      await api(owner, `/${w.id}/academic-defaults`, "PATCH", details);
+      await api(owner, `/${w.id}/access/invitations`, "POST", { userIds: [two] });
+      const invitation = await prisma.workflowAccessEntry.findFirstOrThrow({ where: { workflowId: w.id, userId: two, kind: "INVITATION" } });
+      await api(owner, `/${w.id}/academic-defaults`, "PATCH", { ...details, yearLevel: "3rd year" });
+      expect((await api(two, `/access/${invitation.id}/decision`, "POST", { action: "accept", academicApproval: { details: { ...details, yearLevel: "9th year", effectiveFrom: null }, makeCurrent: true } })).status).toBe(200);
+      const enrollment = await prisma.workflowEnrollment.findUniqueOrThrow({ where: { workflowId_userId: { workflowId: w.id, userId: two } } });
+      expect(enrollment).toMatchObject({ academicDetails: details, academicVerifiedBy: owner, isCurrentAcademic: false });
+      expect((await api(owner, `/${w.id}/enrollments/${enrollment.id}/academics`, "PATCH", { details, makeCurrent: true })).status).toBe(400);
+      expect((await api(two, "/academics/me")).body.current).toBeNull();
+    });
+    it("serializes current academic selection across concurrent workflow approvals", async () => {
+      const first = await workflow(); const second = await workflow();
+      const details = { researchCourse: "Research 1", yearLevel: "4th year", academicTerm: "First semester", academicYear: "2026-2027" };
+      const requests = [];
+      for (const w of [first, second]) {
+        await api(owner, `/${w.id}/academic-defaults`, "PATCH", details);
+        requests.push((await api(three, `/join/${w.inviteCode}`, "POST", {})).body.entry.id);
+      }
+      const responses = await Promise.all(requests.map((id) => api(owner, `/access/${id}/decision`, "POST", { action: "approve" })));
+      expect(responses.map((r) => r.status)).toEqual([200, 200]);
+      expect(await prisma.workflowEnrollment.count({ where: { userId: three, isCurrentAcademic: true, status: "ACTIVE" } })).toBe(1);
+    });
     it("deduplicates concurrent join requests and withholds protected workflow data", async () => {
       const w = await workflow();
       const preview = await api(one, `/invitation/${w.inviteCode}`);

@@ -61,6 +61,7 @@ export default function JoinWorkflowPage() {
               Professor: {invitation.professor.firstName}{" "}
               {invitation.professor.lastName}
             </p>
+            {invitation.academicDefaults && <p className="text-sm text-[var(--color-text-secondary)]">{[invitation.academicDefaults.researchCourse, invitation.academicDefaults.yearLevel, invitation.academicDefaults.academicTerm, invitation.academicDefaults.academicYear].join(" · ")}</p>}
             <p className="text-sm text-[var(--color-text-secondary)]">
               Milestones, tasks, resources, and participants become available
               after your request is approved.

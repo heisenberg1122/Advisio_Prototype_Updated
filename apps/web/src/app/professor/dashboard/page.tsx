@@ -1,4 +1,5 @@
 import { CoordinatorAdviserChanges } from "@/components/workflow/AdviserChanges";
+import { AcademicFields, emptyAcademicDetails } from "@/components/workflow/AcademicFields";
 import { defenseCompletion, latestFinalDefense } from "@/lib/defense-completion";
 import { TitleProposalReviewModal, type TitleProposalReviewTarget } from "@/components/professor/TitleProposalReviewModal";
 import { WorkflowMilestoneActions } from "@/components/professor/WorkflowMilestoneActions";
@@ -432,6 +433,8 @@ function ProfessorDashboardContent() {
   const [deleteWorkflowError, setDeleteWorkflowError] = useState("");
   const [newWorkflowName, setNewWorkflowName] = useState("");
   const [newWorkflowDescription, setNewWorkflowDescription] = useState("");
+  const [newAcademicDetails, setNewAcademicDetails] = useState(emptyAcademicDetails);
+  const [includeAcademicDetails, setIncludeAcademicDetails] = useState(false);
   const [newWorkflowResearchTypeId, setNewWorkflowResearchTypeId] =
     useState("");
   const [newMilestoneScope, setNewMilestoneScope] = useState("Milestone");
@@ -616,6 +619,7 @@ function ProfessorDashboardContent() {
         researchTypeId: newWorkflowResearchTypeId,
         name: newWorkflowName.trim(),
         description: newWorkflowDescription.trim() || undefined,
+        ...(includeAcademicDetails && { academicDefaults: newAcademicDetails }),
         stages: [],
       });
       await refetchWorkflows();
@@ -623,6 +627,8 @@ function ProfessorDashboardContent() {
       setCreatingWorkflow(false);
       setNewWorkflowName("");
       setNewWorkflowDescription("");
+      setNewAcademicDetails(emptyAcademicDetails);
+      setIncludeAcademicDetails(false);
       triggerToast(`Workflow "${result.workflow.name}" created as a draft.`);
     } catch (error: any) {
       triggerToast(error?.message || "Workflow could not be created.");
@@ -2895,7 +2901,7 @@ function ProfessorDashboardContent() {
         >
           <form
             onSubmit={handleCreateWorkflow}
-            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl bg-[var(--color-surface)] p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -2996,6 +3002,8 @@ function ProfessorDashboardContent() {
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base outline-none focus:border-[#f6a800] focus:ring-2 focus:ring-amber-100"
                 />
               </div>
+              <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={includeAcademicDetails} onChange={(event) => setIncludeAcademicDetails(event.target.checked)} />Set academic defaults for students</label>
+              {includeAcademicDetails && <AcademicFields value={newAcademicDetails} onChange={setNewAcademicDetails} disabled={saving} />}
             </div>
 
             {!user?.program?.id && (

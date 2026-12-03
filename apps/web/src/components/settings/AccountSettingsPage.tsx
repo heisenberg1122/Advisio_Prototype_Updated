@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useResearcherGuide } from "@/providers/researcher-guide-provider";
 import { useAuth } from "@/providers/auth-provider";
+import { StudentAcademicDetails } from "./StudentAcademicDetails";
 import { useProfile, type ProfileData } from "@/hooks/use-profile";
 import { AdviserFacultyProfileView } from "@/components/profile/AdviserFacultyProfileView";
 import { useTheme } from "@/providers/theme-provider";
@@ -159,7 +160,7 @@ export default function AccountSettingsPage({ guideTarget }: { guideTarget?: str
   } = useTheme();
   const [searchParams, setSearchParams] = useSearchParams();
   const hasFacultyProfile = profile.role === "adviser";
-  const profileFields = PROFILE_FIELDS[profile.role] ?? [];
+  const profileFields = profile.role === "student" ? [] : PROFILE_FIELDS[profile.role] ?? [];
   const [savedMessage, setSavedMessage] = useState("");
   const [preferenceStatus, setPreferenceStatus] = useState("");
   const [editingAccount, setEditingAccount] = useState(false);
@@ -405,6 +406,7 @@ export default function AccountSettingsPage({ guideTarget }: { guideTarget?: str
                     )}
                   </div>
                 </dl>
+                {profile.role === "student" && user?.id && <div className="as-section-gap"><StudentAcademicDetails userId={user.id} /></div>}
                 {profileFields.length > 0 && (
                   <>
                     <div className="as-section-head as-section-gap">

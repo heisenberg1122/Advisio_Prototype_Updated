@@ -2,6 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { apiClient } from "@/lib/api-client";
+import { WorkflowAcademics } from "./WorkflowAcademics";
+import {
+  AcademicFields,
+  academicButton,
+  emptyAcademicDetails,
+} from "./AcademicFields";
+import {
+  academicDetailsSchema,
+  type AcademicDetails,
+} from "@research-management/validations";
+import { Modal } from "@/components/ui/Modal";
 const button =
   "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-bold text-[var(--color-text-primary)] disabled:opacity-50";
 export function WorkflowAccessManager({
@@ -25,6 +36,11 @@ export function WorkflowAccessManager({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<any>(null);
+  const [academicDetails, setAcademicDetails] =
+    useState<AcademicDetails>(emptyAcademicDetails);
+  const [verifyAcademics, setVerifyAcademics] = useState(false);
+  const [makeCurrent, setMakeCurrent] = useState(false);
   useEffect(() => {
     setTab(requestId ? "Join requests" : "Members");
     setSelected({});
@@ -32,6 +48,7 @@ export function WorkflowAccessManager({
     setError("");
     setNotice("");
     setSearch("");
+    setReview(null);
   }, [workflowId, requestId]);
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search), 250);
@@ -40,14 +57,19 @@ export function WorkflowAccessManager({
   const access = useQuery({
     queryKey: ["workflow-access", workflowId],
     queryFn: () =>
-      apiClient.get<{ entries: any[] }>(`/api/workflows/${workflowId}/access`),
+      apiClient.get<{ entries: any[]; academicDefaults?: AcademicDetails }>(
+        `/api/workflows/${workflowId}/access`,
+      ),
     enabled: Boolean(workflowId),
     refetchInterval: 15000,
     retry: false,
   });
-  const hasLinkedRequest = access.data?.entries.some((entry) => entry.id === requestId && entry.status === "PENDING");
+  const hasLinkedRequest = access.data?.entries.some(
+    (entry) => entry.id === requestId && entry.status === "PENDING",
+  );
   useEffect(() => {
-    if (tab === "Join requests" && hasLinkedRequest) highlightedRequest.current?.focus();
+    if (tab === "Join requests" && hasLinkedRequest)
+      highlightedRequest.current?.focus();
   }, [tab, hasLinkedRequest, requestId]);
   const contacts = useQuery({
     queryKey: ["workflow-access-contacts", workflowId, query],
@@ -72,7 +94,13 @@ export function WorkflowAccessManager({
     try {
       await apiClient.post(
         `/api/workflows/access/${entry.id}/${value === "resend" ? "resend" : "decision"}`,
-        { action: value },
+        {
+          action: value,
+          ...(value === "approve" &&
+            verifyAcademics && {
+              academicApproval: { details: academicDetails, makeCurrent },
+            }),
+        },
       );
       setNotice(
         value === "resend"
@@ -80,6 +108,7 @@ export function WorkflowAccessManager({
           : "Workflow access updated.",
       );
       await refresh();
+      setReview(null);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -161,21 +190,23 @@ export function WorkflowAccessManager({
         role="tablist"
         aria-label="Workflow access"
       >
-        {["Members", "Join requests", "Invitations"].map((t) => (
-          <button
-            type="button"
-            key={t}
-            role="tab"
-            aria-selected={t === tab}
-            onClick={() => setTab(t)}
-            className={`${button} ${t === tab ? "!bg-[#173f63] !text-white" : ""}`}
-          >
-            {t}
-            {t === "Join requests" && pending.length
-              ? ` (${pending.length})`
-              : ""}
-          </button>
-        ))}
+        {["Members", "Join requests", "Invitations", "Academic details"].map(
+          (t) => (
+            <button
+              type="button"
+              key={t}
+              role="tab"
+              aria-selected={t === tab}
+              onClick={() => setTab(t)}
+              className={`${button} ${t === tab ? "!bg-[var(--color-primary)] !text-white" : ""}`}
+            >
+              {t}
+              {t === "Join requests" && pending.length
+                ? ` (${pending.length})`
+                : ""}
+            </button>
+          ),
+        )}
       </div>
       {error && (
         <p
@@ -201,7 +232,9 @@ export function WorkflowAccessManager({
           {(access.error as Error).message}
         </p>
       )}
-      {tab === "Members" ? (
+      {tab === "Academic details" ? (
+        <WorkflowAcademics key={workflowId} workflowId={workflowId} />
+      ) : tab === "Members" ? (
         <>
           {children}
           {!access.isError && (
@@ -220,6 +253,14 @@ export function WorkflowAccessManager({
           <h3 className="font-bold">
             {tab} for {workflowName}
           </h3>
+          {access.data?.academicDefaults && (
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Academic defaults: {access.data.academicDefaults.researchCourse} ·{" "}
+              {access.data.academicDefaults.yearLevel} ·{" "}
+              {access.data.academicDefaults.academicTerm} ·{" "}
+              {access.data.academicDefaults.academicYear}
+            </p>
+          )}
           {tab === "Invitations" && !access.isError && (
             <div className="space-y-3 rounded-xl bg-[var(--color-surface-muted)] p-4">
               <p className="text-sm">
@@ -345,7 +386,32 @@ export function WorkflowAccessManager({
                       <button
                         className={button}
                         disabled={busy}
-                        onClick={() => void action(e, "approve")}
+                        onClick={() => {
+                          const defaults = access.data?.academicDefaults;
+                          setAcademicDetails(
+                            defaults
+                              ? {
+                                  ...defaults,
+                                  section:
+                                    defaults.section ||
+                                    e.user.academicSelfReport?.section ||
+                                    "",
+                                }
+                              : {
+                                  ...emptyAcademicDetails,
+                                  yearLevel:
+                                    e.user.academicSelfReport?.yearLevel ||
+                                    e.user.researcherProfile?.yearLevel ||
+                                    "",
+                                  section:
+                                    e.user.academicSelfReport?.section || "",
+                                },
+                          );
+                          setVerifyAcademics(Boolean(defaults));
+                          setMakeCurrent(false);
+                          setError("");
+                          setReview(e);
+                        }}
                       >
                         Approve
                       </button>
@@ -388,6 +454,80 @@ export function WorkflowAccessManager({
             ))
           )}
         </section>
+      )}
+      {review && (
+        <Modal
+          isOpen
+          title={`Approve ${review.user.firstName} ${review.user.lastName}`}
+          onClose={() => {
+            if (!busy) setReview(null);
+          }}
+          maxWidth="xl"
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (verifyAcademics) {
+                const parsed = academicDetailsSchema.safeParse(academicDetails);
+                if (!parsed.success) {
+                  setError(parsed.error.issues[0].message);
+                  return;
+                }
+              }
+              void action(review, "approve");
+            }}
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={verifyAcademics}
+                onChange={(e) => setVerifyAcademics(e.target.checked)}
+                disabled={Boolean(access.data?.academicDefaults) || busy}
+              />
+              Verify academic details with this enrollment
+            </label>
+            {verifyAcademics && (
+              <>
+                <AcademicFields
+                  value={academicDetails}
+                  onChange={setAcademicDetails}
+                  disabled={busy}
+                />
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={makeCurrent}
+                    onChange={(e) => setMakeCurrent(e.target.checked)}
+                    disabled={busy}
+                  />
+                  Use as current enrollment, replacing the previous selection
+                </label>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  Later or future semesters need a faculty selection.
+                </p>
+              </>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-rose-700">
+                {error}
+              </p>
+            )}
+            <div className="flex gap-3">
+              <button className={academicButton} disabled={busy}>
+                {busy ? "Approving…" : "Approve enrollment"}
+              </button>
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => setReview(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

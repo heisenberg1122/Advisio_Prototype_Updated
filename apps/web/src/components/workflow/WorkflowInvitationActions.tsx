@@ -2,11 +2,13 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { apiClient } from "@/lib/api-client";
+import type { AcademicDetails } from "@research-management/validations";
 export type WorkflowInboxInvitation = {
   id: string;
   userId: string;
   status: string;
   workflow: { name: string };
+  academicApproval?: { details: AcademicDetails; makeCurrent: boolean } | null;
 };
 export function WorkflowInvitationActions({
   invitation,
@@ -30,6 +32,7 @@ export function WorkflowInvitationActions({
           /workflow|enrollment|mail|student/.test(JSON.stringify(q.queryKey)),
       });
       window.dispatchEvent(new Event("notifications-updated"));
+      window.dispatchEvent(new Event("academic-profile-updated"));
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -45,6 +48,7 @@ export function WorkflowInvitationActions({
         </div>
         <span className={`rounded-full border px-3 py-1 text-xs font-semibold capitalize ${invitation.status === "ACCEPTED" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200" : "border-[var(--color-border)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]"}`}>{invitation.status.toLowerCase().replace(/_/g, " ")}</span>
       </div>
+      {invitation.academicApproval && <p className="text-sm text-[var(--color-text-secondary)]">{[invitation.academicApproval.details.researchCourse, invitation.academicApproval.details.yearLevel, invitation.academicApproval.details.academicTerm, invitation.academicApproval.details.academicYear].join(" · ")}</p>}
       {error && (
         <p role="alert" className="text-rose-600 dark:text-rose-300">
           {error}

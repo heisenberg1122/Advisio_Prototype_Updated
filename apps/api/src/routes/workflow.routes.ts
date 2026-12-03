@@ -1389,7 +1389,7 @@ router.post(
         return;
       }
 
-      const { researchTypeId, name, description, stages = [] } = req.body;
+      const { researchTypeId, name, description, academicDefaults, stages = [] } = req.body;
       const scope = getCollegeScope(req.user);
       if (scope.kind === "unassigned") {
         res.status(403).json({
@@ -1450,6 +1450,7 @@ router.post(
         data: {
           researchTypeId,
           name: name.trim(),
+          ...(academicDefaults && { academicDefaults }),
           description:
             typeof description === "string" && description.trim()
               ? description.trim()
@@ -1909,7 +1910,7 @@ router.delete(
         await Promise.all([
           tx.workflowEnrollment.update({
             where: { id: enrollment.id },
-            data: { status: "REVOKED" },
+            data: { status: "REVOKED", isCurrentAcademic: false },
           }),
           tx.notification.create({
             data: {

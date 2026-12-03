@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
 import { resolveWorkspaceFromPath } from "@research-management/auth";
+import { apiClient } from "@/lib/api-client";
+import type { AcademicProfile } from "@/components/settings/StudentAcademicDetails";
 
 export interface ProfileData {
   id: string;
@@ -145,6 +147,12 @@ export function useProfile() {
         } catch {
           savedOverrides = {};
         }
+        if (role === "student") {
+          delete savedOverrides.yearLevel;
+          delete savedOverrides.section;
+          delete savedOverrides.researchInterests;
+          delete savedOverrides.academicYear;
+        }
         const dynamicInitials =
           `${user.firstName?.[0] || ""}${user.lastName?.[0] || ""}`.toUpperCase() ||
           "SR";
@@ -156,7 +164,7 @@ export function useProfile() {
           role,
           email: user.email,
           contactNumber: "",
-          academicYear: "AY 2025–2026",
+          academicYear: role === "student" ? undefined : "AY 2025–2026",
           college:
             user.college?.name || user.college?.code || "College of Computing",
           program:
@@ -165,7 +173,10 @@ export function useProfile() {
             "BS Information Technology",
           studentId: user.universityId,
           employeeId: user.universityId,
-          position: resolveWorkspaceFromPath(pathname)?.label || user.roles?.[0] || "User",
+          position:
+            resolveWorkspaceFromPath(pathname)?.label ||
+            user.roles?.[0] ||
+            "User",
           ...savedOverrides,
         };
         dynamicProfile.initials = getInitials(dynamicProfile.name);
@@ -204,6 +215,13 @@ export function useProfile() {
 
   const updateProfile = (data: Partial<ProfileData>) => {
     if (!profile) return false;
+    if (role === "student") {
+      data = { ...data };
+      delete data.yearLevel;
+      delete data.section;
+      delete data.researchInterests;
+      delete data.academicYear;
+    }
     const updated = {
       ...profile,
       ...data,
@@ -231,6 +249,12 @@ export function useProfile() {
       const key = `advisio_profile_${role}_${user.id}`;
       try {
         const saved = JSON.parse(localStorage.getItem(key) || "{}");
+        if (role === "student") {
+          delete saved.yearLevel;
+          delete saved.section;
+          delete saved.researchInterests;
+          delete saved.academicYear;
+        }
         setProfile((current) =>
           current
             ? {
@@ -245,6 +269,41 @@ export function useProfile() {
     window.addEventListener("profile-updated", refresh);
     return () => window.removeEventListener("profile-updated", refresh);
   }, [role, user]);
+
+  useEffect(() => {
+    if (role !== "student" || !user?.id) return;
+    let disposed = false;
+    let sequence = 0;
+    const refresh = async () => {
+      const request = ++sequence;
+      try {
+        const data = await apiClient.get<AcademicProfile>(
+          "/api/workflows/academics/me",
+        );
+        if (disposed || sequence !== request) return;
+        const details = data.current?.academicDetails;
+        setProfile((current) =>
+          current?.id === user.id
+            ? {
+                ...current,
+                yearLevel: details?.yearLevel ?? data.selfReport.yearLevel,
+                section: details?.section ?? data.selfReport.section,
+                academicYear: details?.academicYear,
+                researchInterests: data.selfReport.interests.join(", "),
+              }
+            : current,
+        );
+      } catch {
+        /* Settings exposes a retry without substituting unverified local data. */
+      }
+    };
+    void refresh();
+    window.addEventListener("academic-profile-updated", refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener("academic-profile-updated", refresh);
+    };
+  }, [role, user?.id]);
 
   return {
     profile: profile || DEFAULT_PROFILES[role],

@@ -1,9 +1,11 @@
 import { Router, type Request, type RequestHandler } from "express";
-import { prisma, type Prisma } from "../lib/prisma.js";
+import { prisma, Prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
 import { getCollegeScope } from "../lib/college-scope.js";
 import { randomBytes } from "node:crypto";
 import { emailNotification } from "../services/notification-email.service.js";
+import { academicDetailsSchema, academicApprovalSchema, academicSelfReportSchema } from "@research-management/validations";
+import { lockAcademicProfile, readAcademicDetails, verifyEnrollmentAcademics } from "../services/academic-details.service.js";
 const router = Router();
 type User = NonNullable<Request["user"]>;
 const fail = (message: string, statusCode = 403): never => {
@@ -192,6 +194,7 @@ export const previewWorkflow = route(async (req, res) => {
     invitation: {
       id: w.id,
       name: w.name,
+      academicDefaults: w.academicDefaults,
       professor: {
         firstName: w.creator.firstName,
         lastName: w.creator.lastName,
@@ -305,6 +308,71 @@ router.delete(
     res.json({ success: true });
   }),
 );
+router.get("/academics/me", route(async (req, res) => {
+  if (!req.user!.roles.includes("RESEARCHER")) return fail("A researcher account is required.");
+  const [saved, onboarding, enrollments] = await Promise.all([
+    prisma.academicSelfReport.findUnique({ where: { userId: req.user!.id } }),
+    prisma.researcherProfile.findUnique({ where: { userId: req.user!.id } }),
+    prisma.workflowEnrollment.findMany({ where: { userId: req.user!.id, academicVerifiedAt: { not: null } }, include: { workflow: { select: { name: true } } }, orderBy: { joinedAt: "desc" } }),
+  ]);
+  const current = enrollments.find((e) => e.status === "ACTIVE" && e.isCurrentAcademic) || null;
+  res.json({ current, history: enrollments, selfReport: saved || { yearLevel: onboarding?.yearLevel || "", section: "", interests: onboarding?.interests || [] } });
+}));
+router.patch("/academics/me", route(async (req, res) => {
+  if (!req.user!.roles.includes("RESEARCHER")) return fail("A researcher account is required.");
+  const parsed = academicSelfReportSchema.safeParse(req.body);
+  if (!parsed.success) return fail("Check the year level, section and research interests.", 400);
+  const profile = await prisma.$transaction(async (tx) => {
+    await lockAcademicProfile(tx, req.user!.id);
+    const current = await tx.workflowEnrollment.findFirst({ where: { userId: req.user!.id, status: "ACTIVE", isCurrentAcademic: true, academicVerifiedAt: { not: null } } });
+    const verified = readAcademicDetails(current?.academicDetails);
+    if (verified && (verified.yearLevel !== parsed.data.yearLevel || verified.section !== parsed.data.section)) return fail("Ask your faculty to correct verified academic details.", 409);
+    return tx.academicSelfReport.upsert({ where: { userId: req.user!.id }, create: { userId: req.user!.id, ...parsed.data }, update: parsed.data });
+  });
+  res.json({ selfReport: profile });
+}));
+router.get("/:id/academics", route(async (req, res) => {
+  const w = await managed(String(req.params.id), req.user!);
+  const enrollments = await prisma.workflowEnrollment.findMany({ where: { workflowId: w.id, status: "ACTIVE" }, include: { user: { select: person } }, orderBy: { joinedAt: "desc" } });
+  res.json({ academicDefaults: w.academicDefaults, enrollments });
+}));
+router.patch("/:id/academic-defaults", route(async (req, res) => {
+  const parsed = academicDetailsSchema.safeParse(req.body);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message || "Check academic defaults.", 400);
+  await prisma.$transaction(async (tx) => {
+    await lockWorkflowAccess(tx, String(req.params.id));
+    const w = await managed(String(req.params.id), req.user!, tx);
+    await tx.workflow.update({ where: { id: w.id }, data: { academicDefaults: parsed.data } });
+    await tx.auditLog.create({ data: { userId: req.user!.id, action: "UPDATE", entityType: "Workflow", entityId: w.id, oldValues: { academicDefaults: w.academicDefaults }, newValues: { academicDefaults: parsed.data } } });
+  });
+  res.json({ academicDefaults: parsed.data });
+}));
+router.patch("/:id/enrollments/:enrollmentId/academics", route(async (req, res) => {
+  const parsed = academicApprovalSchema.safeParse(req.body);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message || "Check academic details.", 400);
+  const enrollment = await prisma.$transaction(async (tx) => {
+    await lockWorkflowAccess(tx, String(req.params.id));
+    const w = await managed(String(req.params.id), req.user!, tx);
+    const existing = await tx.workflowEnrollment.findFirst({ where: { id: String(req.params.enrollmentId), workflowId: w.id, status: "ACTIVE" } });
+    if (!existing) return fail("Active enrollment not found.", 404);
+    await eligible(existing.userId, w, tx);
+    const result = await verifyEnrollmentAcademics(tx, existing, parsed.data.details, req.user!.id, parsed.data.makeCurrent);
+    await notify(tx, existing.userId, "Academic details verified", `${w.name}: your academic details were updated.`, existing.id, "/student/settings");
+    return result;
+  });
+  res.json({ enrollment });
+}));
+router.post("/academics/:enrollmentId/correction", route(async (req, res) => {
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  if (!message || message.length > 1000) return fail("Describe the correction in up to 1,000 characters.", 400);
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.workflowEnrollment.findFirst({ where: { id: String(req.params.enrollmentId), userId: req.user!.id, status: "ACTIVE", academicVerifiedAt: { not: null } }, include: { workflow: true } });
+    if (!row) return fail("Verified enrollment not found.", 404);
+    await tx.workflowEnrollment.update({ where: { id: row.id }, data: { correctionRequest: message } });
+    await notify(tx, row.workflow.createdBy, "Academic correction requested", message, row.id, ownerUrl(row.workflowId));
+  });
+  res.json({ success: true });
+}));
 router.get(
   "/access/me",
   route(async (req, res) => {
@@ -319,13 +387,13 @@ router.get(
 router.get(
   "/:id/access",
   route(async (req, res) => {
-    await managed(String(req.params.id), req.user!);
+    const w = await managed(String(req.params.id), req.user!);
     const entries = await prisma.workflowAccessEntry.findMany({
       where: { workflowId: String(req.params.id) },
-      include: { user: { select: person } },
+      include: { user: { select: { ...person, academicSelfReport: true, researcherProfile: { select: { yearLevel: true } } } } },
       orderBy: { createdAt: "desc" },
     });
-    res.json({ entries });
+    res.json({ entries, academicDefaults: w.academicDefaults });
   }),
 );
 router.get(
@@ -363,6 +431,8 @@ router.post(
   route(async (req, res) => {
     const id = String(req.params.id);
     await managed(id, req.user!);
+    const suppliedApproval = req.body.academicApproval === undefined ? null : academicApprovalSchema.safeParse(req.body.academicApproval);
+    if (suppliedApproval && !suppliedApproval.success) return fail("Check the invitation's academic details.", 400);
     if (
       !Array.isArray(req.body.userIds) ||
       !req.body.userIds.length ||
@@ -389,6 +459,8 @@ router.post(
             if ((await member(tx, id, userId))?.status === "ACTIVE")
               return { userId, status: "Already a member" };
             const key = { workflowId: id, userId, kind: "INVITATION" };
+            const defaults = readAcademicDetails(w.academicDefaults);
+            const approval = suppliedApproval?.success ? suppliedApproval.data : defaults ? { details: defaults, makeCurrent: false } : null;
             const prior = await tx.workflowAccessEntry.findUnique({
               where: { workflowId_userId_kind: key },
             });
@@ -396,8 +468,9 @@ router.post(
               return { userId, status: "Already invited" };
             const entry = await tx.workflowAccessEntry.upsert({
               where: { workflowId_userId_kind: key },
-              create: { ...key, actorId: req.user!.id },
+              create: { ...key, actorId: req.user!.id, ...(approval && { academicApproval: approval }) },
               update: {
+                academicApproval: approval ?? Prisma.DbNull,
                 status: "PENDING",
                 actorId: req.user!.id,
                 createdAt: new Date(),
@@ -509,13 +582,25 @@ router.post(
           enrollment.status !== "ACTIVE"
         )
           return fail("Removed researchers require a new direct invitation.");
-        await tx.workflowEnrollment.upsert({
+        const savedEnrollment = await tx.workflowEnrollment.upsert({
           where: {
             workflowId_userId: { workflowId: w.id, userId: current.userId },
           },
           create: { workflowId: w.id, userId: current.userId },
-          update: { status: "ACTIVE", joinedAt: new Date() },
+          update: { status: "ACTIVE", joinedAt: new Date(), ...(enrollment?.status !== "ACTIVE" && { isCurrentAcademic: false }) },
         });
+        // A recipient may only accept the faculty-issued snapshot; their request
+        // body cannot grant verified academic details or choose a current course.
+        const supplied = action === "approve" && req.body.academicApproval !== undefined
+          ? academicApprovalSchema.safeParse(req.body.academicApproval) : null;
+        if (supplied && !supplied.success) return fail("Check the approved academic details.", 400);
+        const invited = action === "accept" ? academicApprovalSchema.safeParse(current.academicApproval) : null;
+        const defaults = action === "approve" ? readAcademicDetails(w.academicDefaults) : null;
+        const approval = supplied?.success ? supplied.data : invited?.success ? invited.data : defaults ? { details: defaults, makeCurrent: false } : null;
+        // Reinstating access preserves the earlier verified academic snapshot.
+        if (approval && !savedEnrollment.academicVerifiedAt) {
+          await verifyEnrollmentAcademics(tx, savedEnrollment, approval.details, action === "approve" ? req.user!.id : current.actorId, approval.makeCurrent);
+        }
         await tx.workflowAccessEntry.updateMany({
           where: {
             workflowId: w.id,
