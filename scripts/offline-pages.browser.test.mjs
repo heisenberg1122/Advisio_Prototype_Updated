@@ -277,6 +277,16 @@ test(
             unavailableOptionReasons: [],
           });
         if (path === "/api/workflows/access/me") return json({ entries: [] });
+        if (path === "/api/workflows/academics/me")
+          return json({
+            current: null,
+            history: [],
+            selfReport: {
+              yearLevel: "4th year",
+              section: "IT4A",
+              interests: ["Research methods"],
+            },
+          });
         if (path === "/api/workspaces/me") return json({ workspaces: [] });
         if (path === "/api/consultations") return json({ consultations: [] });
         if (path === "/api/notifications")
