@@ -36,8 +36,10 @@ function statusOf(item: ConsultationItem, past: boolean) {
   if (CLOSED.has(status)) return { tone: "closed", label: status === "declined" || status === "rejected" ? "Declined" : "Cancelled" };
   if (PENDING.has(status)) return { tone: "pending", label: past ? "Request not confirmed" : "Pending approval" };
   if (status === "provisioning") return { tone: "pending", label: item.conferenceState === "failed" ? "Calendar setup failed" : "Preparing Google Meet" };
-  if (status === "completed") return { tone: "done", label: "Completed" };
-  if (past) return { tone: "past", label: "Past" };
+  if (item.proof?.status === "awaiting_confirmation") return { tone: "past", label: "Awaiting confirmation" };
+  if (item.proof?.status === "correction_requested") return { tone: "past", label: "Correction requested" };
+  if (item.proof?.status === "confirmed") return { tone: "done", label: "Completed · Record confirmed" };
+  if (status === "completed" || past) return { tone: "past", label: "Awaiting record" };
   return { tone: "confirmed", label: status === "ongoing" ? "In progress" : "Confirmed" };
 }
 
@@ -84,7 +86,7 @@ export function ConsultationsHub({
   const byStart = (a: Row, b: Row) => (a.start?.getTime() || 0) - (b.start?.getTime() || 0);
   const upcoming = rows.filter((row) => !row.past && row.status.tone !== "closed").sort(byStart);
   const past = rows.filter((row) => row.past || row.status.tone === "closed").sort((a, b) => byStart(b, a));
-  const completed = past.filter((row) => row.status.tone === "done");
+  const completed = past.filter((row) => row.item.status === "completed" || row.status.tone === "done");
   const needsAction = rows.filter(({ item }) => item.proof && "needsAction" in item.proof && item.proof.needsAction);
   const lastMet = completed[0];
   const followUp = completed.find((row) => row.item.actionItems?.length);

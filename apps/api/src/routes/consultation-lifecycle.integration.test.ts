@@ -408,16 +408,16 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     vi.mocked(googleCalendarService.consultationActualTimes).mockResolvedValue({
       actualStart: new Date(actualStart), actualEnd: new Date(actualEnd),
     });
-    expect((await request(adviser, path)).data.actualTimes).toEqual({ actualStart, actualEnd });
+    expect((await request(adviser, path)).data.actualTimes).toEqual({ actualStart, actualEnd, source: "GOOGLE_MEET" });
     const filed = await request(adviser, path, "PATCH", { ...form, reviewerId: researcher.id });
     expect(filed.status).toBe(200);
-    expect(filed.data.details).toMatchObject({ actualStart, actualEnd });
+    expect(filed.data.details).toMatchObject({ actualStart, actualEnd, actualTimeSource: "GOOGLE_MEET" });
   });
 
   it("confirms a corrected researcher record and limits oversight to proof", async () => {
     const { researcher } = otherGroups[0];
     const { id, path, draft } = await recordFixture(researcher, adviser, [], "SCHEDULED");
-    const submit = { ...draft, reviewerId: researcher.id };
+    const submit = { ...draft, reviewerId: researcher.id, targetDate: "2098-07-20" };
     expect((await request(peer, path)).status).toBe(404);
     expect((await request(outsider, path)).status).toBe(404);
     expect((await request(adviser, path, "PATCH", { ...submit, reviewerId: adviser.id })).status).toBe(400);
@@ -427,6 +427,7 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     expect(filed.status).toBe(200);
     expect(filed.data.proof).toEqual({ status: "awaiting_confirmation" });
     expect(filed.data.details.revision).toBe(1);
+    expect(filed.data.details).toMatchObject({ actualTimeSource: "FACULTY_ENTERED", targetDate: "2098-07-20" });
     expect(await prisma.notification.count({ where: {
       entityId: id, recipientId: researcher.id, title: "Consultation record needs confirmation",
     } })).toBe(1);
@@ -452,7 +453,7 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     const confirmed = await request(researcher, path, "PATCH", { action: "confirm", revision: 2 });
     expect(confirmed.data.proof).toMatchObject({
       status: "confirmed", durationMinutes: 28, submittedBy: "Adviser Test",
-      confirmedBy: "Second Test", reference: `CR-${id.toUpperCase()}`,
+      confirmedBy: "Second Test", reference: `CR-${id.toUpperCase()}`, actualTimeSource: "FACULTY_ENTERED",
     });
     expect((await request(researcher, path)).data.details.summary).toBe("Revised private summary");
     expect((await request(adviser, path, "PATCH", { ...submit, revision: 2 })).status).toBe(409);
@@ -479,21 +480,22 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
 
   it("allows only the designated participant to confirm a faculty-only record", async () => {
     const { path, draft } = await recordFixture(coordinator, coordinator, [panelist, dean], "COMPLETED");
-    expect((await request(coordinator, path)).data.reviewers).toEqual(expect.arrayContaining([
-      { id: panelist.id, name: "Panelist Test" }, { id: dean.id, name: "Dean Test" },
+    expect((await request(dean, path)).data.reviewers).toEqual(expect.arrayContaining([
+      { id: panelist.id, name: "Panelist Test" }, { id: coordinator.id, name: "Coordinator Test" },
     ]));
-    expect((await request(coordinator, path, "PATCH", { ...draft, reviewerId: dean.id })).status).toBe(200);
+    expect((await request(coordinator, path, "PATCH", { ...draft, reviewerId: panelist.id })).status).toBe(403);
+    expect((await request(dean, path, "PATCH", { ...draft, reviewerId: coordinator.id })).status).toBe(200);
     expect((await request(panelist, path)).data.details).toBeNull();
     expect((await request(panelist, path, "PATCH", { action: "confirm", revision: 0 })).status).toBe(403);
-    expect((await request(dean, path, "PATCH", {
+    expect((await request(coordinator, path, "PATCH", {
       action: "request_correction", revision: 1, correction: "Check the summary.",
     })).status).toBe(200);
-    expect((await request(coordinator, path)).data.reviewers).toEqual([{ id: dean.id, name: "Dean Test" }]);
-    expect((await request(coordinator, path, "PATCH", { ...draft, revision: 1, reviewerId: panelist.id })).status).toBe(400);
-    expect((await request(coordinator, path, "PATCH", { ...draft, revision: 1, reviewerId: dean.id })).status).toBe(200);
+    expect((await request(dean, path)).data.reviewers).toEqual([{ id: coordinator.id, name: "Coordinator Test" }]);
+    expect((await request(dean, path, "PATCH", { ...draft, revision: 1, reviewerId: panelist.id })).status).toBe(400);
+    expect((await request(dean, path, "PATCH", { ...draft, revision: 1, reviewerId: coordinator.id })).status).toBe(200);
     const approvals = await Promise.all([
-      request(dean, path, "PATCH", { action: "confirm", revision: 2 }),
-      request(dean, path, "PATCH", { action: "confirm", revision: 2 }),
+      request(coordinator, path, "PATCH", { action: "confirm", revision: 2 }),
+      request(coordinator, path, "PATCH", { action: "confirm", revision: 2 }),
     ]);
     expect(approvals.map(({ status }) => status)).toEqual([200, 200]);
     expect(approvals[0].data.proof).toEqual(approvals[1].data.proof);

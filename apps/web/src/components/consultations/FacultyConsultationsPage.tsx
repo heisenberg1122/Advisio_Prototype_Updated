@@ -326,7 +326,11 @@ function ConsultationWorkspace({ workspace, scope, viewerId }: { workspace: Work
                     end={
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         <StatusDot tone={history ? outcome.tone : statusTones[item.status]}>
-                          {history ? outcome.label : item.conferenceState === "FAILED" && item.status === "PROVISIONING" ? "Calendar setup failed" : statusLabels[item.status]}
+                          {item.proof?.status === "awaiting_confirmation" ? "Awaiting confirmation"
+                            : item.proof?.status === "correction_requested" ? "Correction requested"
+                            : item.proof?.status === "confirmed" ? "Completed · Record confirmed"
+                            : history && item.status !== "CANCELLED" ? "Awaiting record"
+                            : history ? outcome.label : item.conferenceState === "FAILED" && item.status === "PROVISIONING" ? "Calendar setup failed" : statusLabels[item.status]}
                         </StatusDot>
                         {meeting && <Button size="sm" variant="secondary" onClick={() => { setJoinError(""); void joinConsultation(item.id, setJoinError); }}>
                           <Video className="size-4" aria-hidden="true" /> Join Meet

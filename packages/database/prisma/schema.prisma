@@ -2515,6 +2515,8 @@ model ConsultationRecord {
   actualEnd      DateTime @map("actual_end")
   summary        String   @db.Text
   nextSteps      String   @map("next_steps") @db.Text
+  targetDate     DateTime? @map("target_date") @db.Date
+  actualTimeSource String @default("UNSPECIFIED") @map("actual_time_source") @db.VarChar(24)
   submittedById  String   @map("submitted_by_id") @db.Uuid
   submittedBy    String   @map("submitted_by")
   submittedAt    DateTime @map("submitted_at")

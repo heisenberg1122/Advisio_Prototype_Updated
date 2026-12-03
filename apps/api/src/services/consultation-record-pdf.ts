@@ -17,7 +17,7 @@ type ConfirmedProof = Extract<NonNullable<ConsultationRecordView["proof"]>, { st
 export async function renderConsultationRecordPdf(
   record: Pick<ConsultationRecordView, "title" | "project" | "scheduledStart" | "scheduledEnd">,
   proof: ConfirmedProof,
-  details?: Pick<NonNullable<ConsultationRecordView["details"]>, "summary" | "nextSteps">,
+  details?: Pick<NonNullable<ConsultationRecordView["details"]>, "summary" | "nextSteps" | "targetDate">,
 ) {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
@@ -68,12 +68,14 @@ export async function renderConsultationRecordPdf(
   field("Consultation", record.title);
   field("Scheduled time (Philippine time)", range(record.scheduledStart, record.scheduledEnd));
   field("Participant-confirmed time (Philippine time)", range(proof.actualStart, proof.actualEnd));
+  field("Time source", proof.actualTimeSource === "GOOGLE_MEET" ? "Google Meet" : proof.actualTimeSource === "FACULTY_ENTERED" ? "Faculty-entered" : "Not recorded");
   field("Duration", `${proof.durationMinutes} ${proof.durationMinutes === 1 ? "minute" : "minutes"}`);
   field("Submitted by", `${proof.submittedBy} on ${dateTime.format(proof.submittedAt)}`);
   field("Confirmed by", `${proof.confirmedBy} on ${dateTime.format(proof.confirmedAt)}`);
   if (details) {
-    field("Summary", details.summary);
-    field("Agreed next steps", details.nextSteps || "None recorded");
+    field("Discussion summary", details.summary);
+    field("Agreed tasks", details.nextSteps || "None recorded");
+    if (details.targetDate) field("Target date", details.targetDate);
   }
   return Buffer.from(await document.save());
 }

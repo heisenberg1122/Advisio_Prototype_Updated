@@ -15,6 +15,7 @@ export type ConsultationProof =
       reference: string;
       actualStart: string;
       actualEnd: string;
+      actualTimeSource?: string;
       durationMinutes: number;
       submittedBy: string;
       submittedAt: string;
