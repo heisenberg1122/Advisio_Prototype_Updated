@@ -35,7 +35,7 @@ describe("authentication screen appearance", () => {
   const authRoutes = [
     "/evaluate", "/evaluate/guide", "/evaluate/print",
     "/register", "/forgot-password", "/reset-password",
-    "/first-login-setup", "/google-onboarding", "/researcher-onboarding", "/choose-dashboard",
+    "/first-login-setup", "/google-onboarding", "/researcher-onboarding",
   ];
 
   it.each(authRoutes)("keeps %s light with default colors despite a saved session", (route) => {
@@ -66,7 +66,7 @@ describe("authentication screen appearance", () => {
   });
 
   it("preserves the workspace theme while an existing login session is restored or redirected", () => {
-    for (const pathname of ["/login", "/login/"]) {
+    for (const pathname of ["/login", "/login/", "/choose-dashboard", "/choose-dashboard/"]) {
       expect(usesDefaultAuthAppearance(pathname, true)).toBe(false);
       expect(initialAppearance(pathname, "dark")).toEqual({
         dark: true, appearance: "dark", collegeTheme: "bsit", colorScheme: "dark",
@@ -80,6 +80,7 @@ describe("authentication screen appearance", () => {
     expect(usesDefaultAuthAppearance("/evaluate", true)).toBe(true);
     expect(usesDefaultAuthAppearance("/evaluate/guide", true)).toBe(true);
     expect(usesDefaultAuthAppearance("/register", true)).toBe(true);
-    expect(usesDefaultAuthAppearance("/choose-dashboard", true)).toBe(true);
+    expect(usesDefaultAuthAppearance("/choose-dashboard", true)).toBe(false);
+    expect(initialAppearance("/choose-dashboard", "dark", false)).toMatchObject({ collegeTheme: "default" });
   });
 });

@@ -145,14 +145,13 @@ export function ResearcherHomeHero({
           <>
             <div
               className="rh-steps-scroll"
-              tabIndex={steps.length > 8 ? 0 : undefined}
-              role={steps.length > 8 ? "region" : undefined}
-              aria-label={steps.length > 8 ? "Workflow milestones" : undefined}
+              tabIndex={0}
+              role="region"
+              aria-label="Workflow milestone timeline"
             >
               <ol
                 className="rh-steps"
                 aria-label="Workflow milestones"
-                style={{ "--rh-step-count": steps.length } as React.CSSProperties}
               >
                 {steps.map((step, index) => (
                   <li
