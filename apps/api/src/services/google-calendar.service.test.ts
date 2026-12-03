@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { OAuth2Client } from "google-auth-library";
 import { GoogleCalendarService, googleMeetUrl } from "./google-calendar.service.js";
 import { GoogleMeetHostService } from "./google-meet-host.service.js";
 
@@ -26,6 +27,98 @@ function mockCalendar() {
 }
 
 describe("consultation Google Calendar integration", () => {
+  it("keeps Calendar events on their original organizer while a separate Workspace user hosts Meet", async () => {
+    vi.stubEnv("GOOGLE_CALENDAR_CLIENT_ID", "calendar-client");
+    vi.stubEnv("GOOGLE_CALENDAR_CLIENT_SECRET", "calendar-client-secret");
+    vi.stubEnv("GOOGLE_CALENDAR_REFRESH_TOKEN", "calendar-grant");
+    vi.stubEnv("GOOGLE_CALENDAR_ID", "primary");
+    vi.stubEnv("GOOGLE_MEET_COHOST_ENABLED", "true");
+    vi.stubEnv("GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN", "university-grant");
+    vi.stubEnv("GOOGLE_MEET_ORGANIZER_EMAIL", "organizer@university.test");
+    const calls: { url: string; token: string | null | undefined; method: string; data: any }[] = [];
+    let savedEvent: any = null;
+    let member: any = null;
+    const request = vi.spyOn(OAuth2Client.prototype, "request");
+    request.mockImplementation((async function (this: OAuth2Client, options: { url: string; method?: string; data?: any }) {
+      const url = String(options.url);
+      const method = options.method || "GET";
+      calls.push({ url, token: this.credentials.refresh_token, method, data: options.data });
+      if (url.startsWith("https://meet.googleapis.com/")) {
+        if (url.endsWith("/spaces") && method === "POST") {
+          return { data: { name: "spaces/universityRoom", meetingUri: meetingUrl } };
+        }
+        if (method === "GET") return { data: { members: member ? [member] : [] } };
+        if (method === "POST") {
+          member = { ...options.data, name: "spaces/universityRoom/members/adviser" };
+          return { data: member };
+        }
+        if (method === "DELETE") { member = null; return { data: {} }; }
+      }
+      if (url.includes("/calendar/v3/")) {
+        if (method === "GET") {
+          if (!savedEvent) throw providerError(404);
+          return { data: savedEvent };
+        }
+        if (method === "POST") {
+          savedEvent = { ...options.data, organizer: { email: details.attendees[0].email } };
+          return { data: savedEvent };
+        }
+        if (method === "PATCH") {
+          savedEvent = { ...savedEvent, ...options.data };
+          return { data: savedEvent };
+        }
+        if (method === "DELETE") { savedEvent = null; return { data: {} }; }
+      }
+      throw new Error("Unexpected provider request");
+    }) as unknown as typeof OAuth2Client.prototype.request);
+    try {
+      const service = new GoogleCalendarService();
+      // Being the Calendar organizer does not make this adviser the separate Meet owner.
+      const options = { ...details, coHost: { email: details.attendees[0].email, displayName: "Adviser" } };
+      await expect(service.createMeetConsultation(eventId, options)).resolves.toMatchObject({ coHostName: "Adviser" });
+      expect(member).toMatchObject({ email: options.coHost.email, role: "COHOST" });
+      await service.updateConsultation(eventId, { ...options, title: "Rescheduled consultation" }, meetingUrl);
+      await service.cancelConsultation(eventId);
+      const calendarCalls = calls.filter(({ url }) => url.includes("/calendar/v3/"));
+      const meetCalls = calls.filter(({ url }) => url.startsWith("https://meet.googleapis.com/"));
+      expect(calendarCalls.length).toBeGreaterThan(0);
+      expect(meetCalls.length).toBeGreaterThan(0);
+      expect(calendarCalls.every(({ token }) => token === "calendar-grant")).toBe(true);
+      expect(meetCalls.every(({ token }) => token === "university-grant")).toBe(true);
+      expect(meetCalls.find(({ method }) => method === "POST")?.data.config).toEqual({ accessType: "RESTRICTED", moderation: "ON" });
+      expect(savedEvent).toBeNull();
+      expect(member).toBeNull();
+    } finally {
+      request.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("retains conference-record access through the original Calendar organizer for older meetings", async () => {
+    vi.stubEnv("GOOGLE_CALENDAR_CLIENT_ID", "calendar-client");
+    vi.stubEnv("GOOGLE_CALENDAR_CLIENT_SECRET", "calendar-client-secret");
+    vi.stubEnv("GOOGLE_CALENDAR_REFRESH_TOKEN", "calendar-grant");
+    vi.stubEnv("GOOGLE_MEET_COHOST_ENABLED", "true");
+    vi.stubEnv("GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN", "university-grant");
+    const tokens: (string | null | undefined)[] = [];
+    const actual = { startTime: "2024-01-01T01:04:00.000Z", endTime: "2024-01-01T01:35:00.000Z" };
+    const request = vi.spyOn(OAuth2Client.prototype, "request");
+    request.mockImplementation((async function (this: OAuth2Client) {
+      tokens.push(this.credentials.refresh_token);
+      if (this.credentials.refresh_token === "university-grant") throw providerError(403);
+      return { data: { conferenceRecords: [actual] } };
+    }) as unknown as typeof OAuth2Client.prototype.request);
+    try {
+      await expect(new GoogleCalendarService().consultationActualTimes(meetingUrl,
+        new Date("2024-01-01T01:00:00.000Z"), new Date("2024-01-01T02:00:00.000Z")))
+        .resolves.toEqual({ actualStart: new Date(actual.startTime), actualEnd: new Date(actual.endTime) });
+      expect(tokens).toEqual(["university-grant", "calendar-grant"]);
+    } finally {
+      request.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("does not create a faculty meeting without automatic hosting configured", async () => {
     const { events, wait } = mockCalendar();
     const service = new GoogleCalendarService(

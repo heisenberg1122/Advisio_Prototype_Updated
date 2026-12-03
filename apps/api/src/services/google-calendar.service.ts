@@ -75,12 +75,18 @@ export class GoogleCalendarService {
     private readonly meetHost = process.env.GOOGLE_MEET_COHOST_ENABLED !== "false"
       ? GoogleCalendarService.organizerMeet()
       : null,
+    private readonly meetOrganizerEmail: string | null | undefined = process.env.GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN?.trim()
+      ? process.env.GOOGLE_MEET_ORGANIZER_EMAIL?.trim() || null
+      : undefined,
   ) {}
 
-  private static organizerAuth() {
-    const clientId = process.env.GOOGLE_CALENDAR_CLIENT_ID?.trim();
-    const clientSecret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET?.trim();
-    const refreshToken = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim();
+  private static organizerAuth(forMeet = false) {
+    const meetToken = forMeet ? process.env.GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN?.trim() : undefined;
+    const clientId = (meetToken ? process.env.GOOGLE_MEET_ORGANIZER_CLIENT_ID?.trim() : undefined)
+      || process.env.GOOGLE_CALENDAR_CLIENT_ID?.trim();
+    const clientSecret = (meetToken ? process.env.GOOGLE_MEET_ORGANIZER_CLIENT_SECRET?.trim() : undefined)
+      || process.env.GOOGLE_CALENDAR_CLIENT_SECRET?.trim();
+    const refreshToken = meetToken || process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim();
     if (!clientId || !clientSecret || !refreshToken) return null;
     const auth = new OAuth2Client(clientId, clientSecret);
     auth.setCredentials({ refresh_token: refreshToken });
@@ -92,21 +98,29 @@ export class GoogleCalendarService {
     return auth ? calendar({ version: "v3", auth }) : null;
   }
 
-  private static organizerMeet() {
-    const auth = GoogleCalendarService.organizerAuth();
+  private static organizerMeet(useCalendarOrganizer = false) {
+    const auth = GoogleCalendarService.organizerAuth(!useCalendarOrganizer);
     return auth ? new GoogleMeetHostService(auth) : null;
   }
 
   async consultationActualTimes(meetingUrl: string | null, scheduledStart: Date, scheduledEnd: Date) {
     const url = googleMeetUrl(meetingUrl);
-    // The existing organizer grant may be Calendar-only until reauthorized.
-    const meet = this.meetHost ?? GoogleCalendarService.organizerMeet();
-    if (!url || !meet) return null;
-    try {
-      return await meet.completedConference(new URL(url).pathname.slice(1), scheduledStart, scheduledEnd);
-    } catch {
-      return null;
+    if (!url) return null;
+    const sources = [this.meetHost ?? GoogleCalendarService.organizerMeet()];
+    // Older Calendar-created meetings stay with their original organizer.
+    if (process.env.GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN?.trim()) {
+      sources.push(GoogleCalendarService.organizerMeet(true));
     }
+    for (const meet of sources) {
+      if (!meet) continue;
+      try {
+        const times = await meet.completedConference(new URL(url).pathname.slice(1), scheduledStart, scheduledEnd);
+        if (times) return times;
+      } catch {
+        // A grant can only read conference records available to that organizer.
+      }
+    }
+    return null;
   }
 
   private async setCoHost(space: string, email: string | null) {
@@ -252,7 +266,8 @@ export class GoogleCalendarService {
 
   private coHostEmail(event: calendar_v3.Schema$Event, options: GoogleMeetConsultationOptions) {
     const email = options.coHost?.email;
-    return email && email.toLowerCase() !== event.organizer?.email?.toLowerCase() ? email : null;
+    const owner = this.meetOrganizerEmail === undefined ? event.organizer?.email : this.meetOrganizerEmail;
+    return email && email.toLowerCase() !== owner?.toLowerCase() ? email : null;
   }
 
   private async syncEvent(

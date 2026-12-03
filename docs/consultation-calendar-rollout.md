@@ -43,6 +43,18 @@ the **same Google organizer** with its existing Calendar scope and
 also be able to read actual times for their existing Calendar-created meetings.
 Keep the replacement refresh token in the existing Calendar secret.
 
+When the existing Calendar organizer cannot grant Meet co-host access, use an
+eligible Workspace user for new Meet rooms without changing the Calendar owner.
+Authorize that user with `meetings.space.created` and save its offline grant as
+`GOOGLE_MEET_ORGANIZER_REFRESH_TOKEN`; set `GOOGLE_MEET_ORGANIZER_EMAIL` to the
+same user's Google email. The optional `GOOGLE_MEET_ORGANIZER_CLIENT_ID` and
+`GOOGLE_MEET_ORGANIZER_CLIENT_SECRET` default to the existing Calendar OAuth
+client, so leave them unset when the two users authorize the same client.
+Retain `GOOGLE_CALENDAR_*` and `GOOGLE_CALENDAR_ID`: invitations and existing
+event IDs continue using the original calendar. New automatic faculty rooms
+are created and managed with the separate Meet grant. Conference-time lookups
+also try the Calendar organizer for older rooms. Verify both grants before release.
+
 Automatic faculty hosting is enabled by default. Verify the grant and the
 organizer's co-host eligibility in staging before deploying this behavior, and
 replace any existing `GOOGLE_MEET_COHOST_ENABLED=false` setting with `true`.
