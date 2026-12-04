@@ -35,6 +35,10 @@ export interface ConsultationItem {
   scheduledEnd?: string;
   time: string;
   mode: string;
+  consultationMode?: string;
+  location?: string | null;
+  directions?: string | null;
+  verifierId?: string | null;
   meetingUrl?: string;
   meetCoHostName?: string | null;
   status: string;

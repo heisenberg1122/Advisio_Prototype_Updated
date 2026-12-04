@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { consultationDayWindow, withinConsultationHours, CONSULTATION_HOURS_LABEL } from "@research-management/shared/src/consultation-hours";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
+import multer from "multer";
 import { Prisma, prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
 import { asyncHandler } from "../middleware/async-handler.js";
@@ -24,8 +25,14 @@ import {
   consultationProof, consultationProofSelect, getConsultationRecord, updateConsultationRecord,
 } from "../services/consultation-record.service.js";
 import { renderConsultationRecordPdf } from "../services/consultation-record-pdf.js";
+import { assertAttendanceVerifier, getAttendance, getAttendancePhoto, issueAttendanceQr, recordAttendance } from "../services/consultation-attendance.service.js";
 
 const router = Router();
+const attendancePhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5_000_000, files: 1, fields: 2, parts: 4 } }).single("photo");
+const inPersonLocation = z.object({
+  location: z.string().trim().min(1).max(250),
+  directions: z.string().trim().max(500).optional(),
+});
 router.use((_req, res, next) => {
   res.setHeader("Cache-Control", "private, no-store");
   next();
@@ -57,7 +64,7 @@ const historyFilters = z.object({
   from: monitoringDateSchema,
   to: monitoringDateSchema,
   search: z.string().trim().max(160).optional(),
-  status: z.enum(["COMPLETED", "CANCELLED", "UNRECORDED"]).optional(),
+  status: z.enum(["COMPLETED", "CANCELLED", "DID_NOT_TAKE_PLACE", "UNRECORDED"]).optional(),
 }).refine(({ from, to }) => !from || !to || from <= to, "End date must be on or after the start date.");
 
 router.get("/workspace/coordinator/projects", requireAuth, asyncHandler(async (req, res) => {
@@ -111,11 +118,11 @@ router.get("/workspace/:workspace", requireAuth, asyncHandler(async (req, res) =
     if (from || to) historyWhere.scheduledStart = dateBounds({ from, to });
     const unresolved: Prisma.ConsultationWhereInput = {
       scheduledEnd: { lte: new Date() },
-      status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING"] },
+      status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING", "AWAITING_CONFIRMATION"] },
     };
     if (status === "UNRECORDED") Object.assign(historyWhere, unresolved);
     else if (status) historyWhere.status = status;
-    else historyWhere.OR = [{ status: { in: ["COMPLETED", "CANCELLED"] } }, unresolved];
+    else historyWhere.OR = [{ status: { in: ["COMPLETED", "CANCELLED", "DID_NOT_TAKE_PLACE"] } }, unresolved];
   }
   const where: Prisma.ConsultationWhereInput = coordinatorHistory && user.collegeId ? {
     AND: [
@@ -128,6 +135,7 @@ router.get("/workspace/:workspace", requireAuth, asyncHandler(async (req, res) =
     select: {
       id: true, title: true, status: true, scheduledStart: true, scheduledEnd: true,
       meetingKind: true, meetingUrl: !history, conferenceState: true, revision: true, researchId: true,
+      mode: true, location: !history, directions: !history, verifierId: !history,
       approverId: true, createdBy: true, pendingCalendarUpdate: true, meetCoHostName: !history,
       record: { select: consultationProofSelect },
       participants: !history && {
@@ -156,7 +164,7 @@ router.get("/workspace/:workspace", requireAuth, asyncHandler(async (req, res) =
     consultations: rows.slice(0, pageSize).map(({ participants, ...row }) => {
       const { id, title, status, scheduledStart, scheduledEnd, research } = row;
       const summary = {
-        id, title, status, scheduledStart, scheduledEnd,
+        id, title, status, scheduledStart, scheduledEnd, consultationMode: row.mode || "GOOGLE_MEET",
         research: { title: research.title, groupName: research.groupName,
           ...(history ? { members: research.members.map(({ user }) => ({ user })) } : {}) },
         ...(row.record ? { proof: consultationProof(id, row.record, user.id) } : {}),
@@ -168,9 +176,10 @@ router.get("/workspace/:workspace", requireAuth, asyncHandler(async (req, res) =
         ...summary,
         ...(invitation ? {
           meetingKind: row.meetingKind, conferenceState: row.conferenceState,
+          location: row.location, directions: row.directions, verifierId: row.verifierId,
           meetingUrl: joinableConsultationUrl(row), attendanceStatus: invitation.attendanceStatus,
           meetCoHostName: row.meetCoHostName,
-          canComplete: canCompleteConsultation({ ...row, participants }, user, candidates),
+          canComplete: row.mode !== "FACE_TO_FACE" && canCompleteConsultation({ ...row, participants }, user, candidates),
           calendarUpdatePending: Boolean(row.pendingCalendarUpdate),
         } : {}),
         ...(canManage ? {
@@ -180,6 +189,31 @@ router.get("/workspace/:workspace", requireAuth, asyncHandler(async (req, res) =
     }),
     hasNextPage: rows.length > pageSize,
   });
+}));
+
+router.get("/:id/attendance", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await getAttendance(id(req.params.id), req.user!));
+}));
+
+router.post("/:id/attendance/qr", requireAuth, asyncHandler(async (req, res) => {
+  res.json(await issueAttendanceQr(id(req.params.id), req.user!));
+}));
+
+router.post("/:id/attendance", requireAuth, (req, res, next) => {
+  attendancePhoto(req, res, (error) => {
+    if (error instanceof multer.MulterError) {
+      next(consultationError(400, "Attach one JPEG or PNG photo up to 5 MB."));
+    } else next(error);
+  });
+}, asyncHandler(async (req, res) => {
+  res.json(await recordAttendance(id(req.params.id), req.user!, req.body, req.file?.buffer));
+}));
+
+router.get("/:id/attendance/photo", requireAuth, asyncHandler(async (req, res) => {
+  const photo = await getAttendancePhoto(id(req.params.id), req.user!);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.attachment(photo.mimeType === "image/png" ? "consultation-photo.png" : "consultation-photo.jpg");
+  res.type(photo.mimeType).send(Buffer.from(photo.data));
 }));
 
 router.get("/:id/record", requireAuth, asyncHandler(async (req, res) => {
@@ -288,9 +322,9 @@ router.get("/", requireAuth, asyncHandler(async (req, res) => {
     const invited = row.participants.some(({ userId }) => userId === user.id);
     const legacyRequest = row.status === "REQUESTED" && row.conferenceState === "LEGACY" &&
       row.research.members.some(({ userId }) => userId === user.id);
-    const canComplete = canCompleteConsultation(row, user, candidates);
+    const canComplete = row.mode !== "FACE_TO_FACE" && canCompleteConsultation(row, user, candidates);
     return {
-      ...serializeConsultation(invited ? row : { ...row, notes: [], participants: [], meetingUrl: null }),
+      ...serializeConsultation(invited ? row : { ...row, notes: [], participants: [], meetingUrl: null, location: null, directions: null, verifierId: null }),
       ...(row.record ? { proof: consultationProof(row.id, row.record, user.id) } : {}),
       canComplete,
       canManage: row.meetingKind === "INSTANT"
@@ -317,6 +351,13 @@ router.post("/", requireAuth, asyncHandler(async (req, res) => {
     throw consultationError(400, "Enter a topic up to 200 characters and a description up to 5,000 characters.");
   }
   const instant = req.body.instant === true;
+  if (req.body.mode !== undefined && !["GOOGLE_MEET", "FACE_TO_FACE"].includes(req.body.mode)) {
+    throw consultationError(400, "Choose a consultation type.");
+  }
+  const faceToFace = req.body.mode === "FACE_TO_FACE";
+  if (faceToFace && (instant || req.body.meetingUrl)) throw consultationError(400, "Choose a time and location for a face-to-face consultation.");
+  const venue = faceToFace ? inPersonLocation.safeParse(req.body) : null;
+  if (venue && !venue.success) throw consultationError(400, "Enter a location up to 250 characters and directions up to 500 characters.");
   const now = new Date();
   const range = instant ? { start: now, end: new Date(now.getTime() + 60 * 60_000) }
     : dateRange(req.body.scheduledStart, req.body.scheduledEnd, false);
@@ -334,10 +375,14 @@ router.post("/", requireAuth, asyncHandler(async (req, res) => {
     throw consultationError(400, "Only faculty scheduling in advance may provide an existing Google Meet room link.");
   }
   const adviserId = request ? id(req.body.adviserId) : null;
+  const verifierId = faceToFace ? adviserId ?? id(req.body.verifierId ?? user.id) : null;
+  if (verifierId && !request && verifierId !== user.id && !selected.includes(verifierId)) {
+    throw consultationError(400, "Choose a faculty verifier from the participants.");
+  }
   if (request && selected.length) throw consultationError(400, "A student request goes to the selected assigned adviser.");
   if (!request && !selected.length) throw consultationError(400, "Select at least one participant.");
   const requestHash = digest(JSON.stringify([researchId, title, description, instant,
-    instant ? null : range, selected, adviserId, manualUrl]));
+    instant ? null : range, selected, adviserId, manualUrl, ...(venue?.success ? [venue.data, verifierId] : [])]));
   const clientKey = req.body.requestKey === undefined ? requestHash : id(req.body.requestKey);
   const requestKey = digest(`${user.id}:${clientKey}`);
   const existing = () => prisma.consultation.findUnique({ where: { requestKey }, include: consultationInclude });
@@ -357,29 +402,36 @@ router.post("/", requireAuth, asyncHandler(async (req, res) => {
     } else {
       const allowed = await findConsultationRecipients(project, access.canApprove, { id: { in: selected } });
       if (allowed.length !== selected.length) throw consultationError(403, "One or more selected participants cannot be invited to this project.");
+      if (faceToFace && !allowed.some(({ id, collegeId, roles }) => id !== verifierId && collegeId === project.collegeId &&
+        roles.some(({ role }) => role.name === "RESEARCHER"))) {
+        throw consultationError(400, "Invite at least one student for face-to-face attendance.");
+      }
     }
     const consultationId = randomUUID();
     try {
       row = await prisma.$transaction(async (tx) => {
         if (!request && !instant) {
-          const userIds = await lockConsultationSchedules(tx, user.id, selected);
+          const userIds = await lockConsultationSchedules(tx, user.id, selected, verifierId);
           const retry = await tx.consultation.findUnique({ where: { requestKey }, include: consultationInclude });
           if (retry) return retry;
           await assertConsultationTimeAvailable(tx, userIds, range);
         }
+        if (verifierId) await assertAttendanceVerifier(tx, verifierId, project.collegeId);
         const created = await tx.consultation.create({
           data: {
             id: consultationId, researchId, createdBy: user.id, title, description,
             scheduledStart: range.start, scheduledEnd: range.end,
             meetingKind: instant ? "INSTANT" : "SCHEDULED", meetingUrl: manualUrl,
-            conferenceState: request ? "AWAITING_APPROVAL" : "PENDING",
-            status: request ? "REQUESTED" : "PROVISIONING", approverId: adviserId,
-            googleEventId: request ? null : googleEventKey(consultationId), requestKey, requestHash,
+            ...(venue?.success ? { mode: "FACE_TO_FACE", ...venue.data, verifierId } : {}),
+            conferenceState: request ? "AWAITING_APPROVAL" : faceToFace ? "NOT_APPLICABLE" : "PENDING",
+            status: request ? "REQUESTED" : faceToFace ? "SCHEDULED" : "PROVISIONING", approverId: adviserId,
+            googleEventId: request || faceToFace ? null : googleEventKey(consultationId), requestKey, requestHash,
             participants: { create: [user.id, ...(adviserId ? [adviserId] : selected)].map((userId) => ({ userId })) },
           },
           include: consultationInclude,
         });
         if (adviserId) await notifyConsultation(tx, created, [adviserId], "New consultation request");
+        else if (faceToFace) await notifyConsultation(tx, created, created.participants.map(({ userId }) => userId), "Face-to-face consultation scheduled");
         return created;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) {
@@ -390,7 +442,7 @@ router.post("/", requireAuth, asyncHandler(async (req, res) => {
   }
   if (row.requestHash !== requestHash) throw consultationError(409, "This submission key belongs to another consultation. Reopen the form to submit changed details.");
   assertParticipant(row, user);
-  if (["CANCELLED", "COMPLETED", "DECLINED"].includes(row.status)) {
+  if (["CANCELLED", "COMPLETED", "DECLINED", "DID_NOT_TAKE_PLACE"].includes(row.status)) {
     throw consultationError(409, `This consultation is already ${row.status.toLowerCase()}.`);
   }
   if (row.status !== "PROVISIONING" || request) {
@@ -447,6 +499,9 @@ router.patch("/:id", requireAuth, asyncHandler(async (req, res) => {
   const action = req.body?.action;
   if (!["decline", "cancel", "complete", "reschedule"].includes(action)) throw consultationError(400, "Choose a consultation action.");
   let updated = await withConsultationLock(consultationId, async (tx, row) => {
+    if (action === "complete" && row.mode === "FACE_TO_FACE") {
+      throw consultationError(409, "Use face-to-face attendance to confirm this consultation.");
+    }
     if (action === "complete" || (action === "cancel" && row.meetingKind === "INSTANT" && row.status !== "PROVISIONING")) {
       assertParticipant(row, user);
       const candidates = await consultationCompletionCandidates(tx, row.participants.map(({ userId }) => userId));
@@ -474,6 +529,34 @@ router.patch("/:id", requireAuth, asyncHandler(async (req, res) => {
         if (nextIds.length < 2) throw consultationError(400, "Select at least one participant.");
       }
       const operation = { start: range.start.toISOString(), end: range.end.toISOString(), participantIds: [...nextIds].sort() };
+      if (row.mode === "FACE_TO_FACE") {
+        if (row.scheduledStart <= new Date()) throw consultationError(409, "A face-to-face consultation can only be edited before it starts.");
+        const venue = inPersonLocation.safeParse({ location: req.body.location ?? row.location, directions: req.body.directions ?? row.directions ?? undefined });
+        if (!venue.success) throw consultationError(400, "Enter a valid location and directions.");
+        const verifierId = req.body.verifierId ? id(req.body.verifierId) : row.verifierId;
+        if (!verifierId || !nextIds.includes(verifierId)) throw consultationError(400, "Keep the faculty verifier on the participant list or select a replacement.");
+        const directions = venue.data.directions || null;
+        if (+range.start === +row.scheduledStart && +range.end === +row.scheduledEnd &&
+          row.location === venue.data.location && (row.directions || null) === directions && row.verifierId === verifierId &&
+          previousIds.length === nextIds.length && previousIds.every((id) => nextIds.includes(id))) return row;
+        if (req.body.revision !== undefined && req.body.revision !== row.revision) throw consultationError(409, "Reopen the consultation to review the latest details.");
+        await assertAttendanceVerifier(tx, verifierId, row.research.collegeId);
+        const hasStudent = await tx.user.count({ where: {
+          id: { in: nextIds.filter((id) => id !== verifierId) }, collegeId: row.research.collegeId,
+          roles: { some: { role: { name: "RESEARCHER" } } }, status: "ACTIVE",
+        } });
+        if (!hasStudent) throw consultationError(400, "Keep at least one student for face-to-face attendance.");
+        const userIds = await lockConsultationSchedules(tx, row.approverId ?? row.createdBy, nextIds, verifierId);
+        await assertConsultationTimeAvailable(tx, userIds, range, row.id);
+        const removed = previousIds.filter((id) => !nextIds.includes(id));
+        const changed = await tx.consultation.update({ where: { id: row.id }, include: consultationInclude, data: {
+          location: venue.data.location, directions, verifierId, scheduledStart: range.start, scheduledEnd: range.end, revision: { increment: 1 },
+          participants: { deleteMany: { userId: { in: removed } }, create: nextIds.filter((id) => !previousIds.includes(id)).map((userId) => ({ userId })) },
+        } });
+        await notifyConsultation(tx, changed, nextIds, "Face-to-face consultation updated");
+        await notifyConsultation(tx, changed, removed, "Consultation invitation removed");
+        return changed;
+      }
       if (row.pendingCalendarUpdate) {
         const pending = pendingCalendarUpdate.parse(row.pendingCalendarUpdate);
         if (JSON.stringify(pending) !== JSON.stringify(operation)) {
@@ -500,6 +583,10 @@ router.patch("/:id", requireAuth, asyncHandler(async (req, res) => {
     }
     const target = action === "decline" ? "DECLINED" : action === "complete" ? "COMPLETED" : "CANCELLED";
     if (row.status === target) return row;
+    if (action === "cancel" && row.mode === "FACE_TO_FACE" &&
+      row.status === "SCHEDULED" && row.scheduledEnd <= new Date()) {
+      throw consultationError(409, "Record an attendance outcome for this consultation.");
+    }
     const valid = action === "decline" ? row.status === "REQUESTED"
       : action === "complete" ? row.status === "ONGOING" || (row.status === "SCHEDULED" && row.scheduledStart <= new Date())
       : ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING"].includes(row.status);

@@ -33,6 +33,10 @@ function classify(item: AdviserConsultation, now: number): Classified {
   if (status === "declined") return { ...item, stage: "past", startsAt, label: "Declined", tone: "attention" };
   if (status === "cancelled" || status === "canceled") return { ...item, stage: "past", startsAt, label: "Cancelled", tone: "attention" };
   if (status === "completed") return { ...item, stage: "past", startsAt, label: "Completed", tone: "neutral" };
+  if (status === "did_not_take_place") return { ...item, stage: "past", startsAt, label: "Did not take place", tone: "attention" };
+  if (status === "awaiting_confirmation" || (status === "scheduled" && item.consultationMode === "FACE_TO_FACE" && item.scheduledEnd && Date.parse(item.scheduledEnd) <= now)) {
+    return { ...item, stage: "past", startsAt, label: "Awaiting confirmation", tone: "attention" };
+  }
   if (status === "provisioning") {
     return { ...item, stage: item.canManage ? "approval" : "upcoming", startsAt,
       label: item.conferenceState === "failed" ? "Calendar setup failed" : "Preparing Google Meet", tone: "waiting" };
@@ -42,7 +46,7 @@ function classify(item: AdviserConsultation, now: number): Classified {
   }
   if (status === "ongoing") return { ...item, stage: item.meetingUrl ? "upcoming" : "past", startsAt, label: item.meetingUrl ? "In progress" : "Session ended", tone: item.meetingUrl ? "live" : "neutral" };
   return future || Date.parse(item.scheduledEnd || "") >= now
-    ? { ...item, stage: "upcoming", startsAt, label: item.meetingUrl ? "Confirmed" : "Scheduled · link unavailable", tone: item.meetingUrl ? "done" : "waiting" }
+    ? { ...item, stage: "upcoming", startsAt, label: item.meetingUrl || item.consultationMode === "FACE_TO_FACE" ? "Confirmed" : "Scheduled · link unavailable", tone: item.meetingUrl || item.consultationMode === "FACE_TO_FACE" ? "done" : "waiting" }
     : { ...item, stage: "past", startsAt, label: "Past", tone: "neutral" };
 }
 

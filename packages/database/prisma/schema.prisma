@@ -308,6 +308,13 @@ enum ConsultationStatus {
   COMPLETED
   CANCELLED
   DECLINED
+  AWAITING_CONFIRMATION
+  DID_NOT_TAKE_PLACE
+}
+
+enum ConsultationMode {
+  GOOGLE_MEET
+  FACE_TO_FACE
 }
 
 enum ConsultationMeetingKind {
@@ -322,6 +329,7 @@ enum ConsultationConferenceState {
   FAILED
   GOOGLE_VERIFIED
   MANUAL
+  NOT_APPLICABLE
 }
 
 enum AttendanceStatus {
@@ -2500,6 +2508,13 @@ model Consultation {
   scheduledStart  DateTime           @map("scheduled_start")
   scheduledEnd    DateTime           @map("scheduled_end")
   meetingUrl      String?            @map("meeting_url") @db.VarChar(500)
+  mode            ConsultationMode   @default(GOOGLE_MEET)
+  location        String?            @db.VarChar(250)
+  directions      String?            @db.VarChar(500)
+  verifierId      String?            @map("verifier_id") @db.Uuid
+  confirmedAt     DateTime?          @map("confirmed_at")
+  outcomeReason   String?            @map("outcome_reason") @db.VarChar(500)
+  reminderSentAt  DateTime?          @map("reminder_sent_at")
   status          ConsultationStatus @default(SCHEDULED)
   meetingKind     ConsultationMeetingKind @default(SCHEDULED) @map("meeting_kind")
   conferenceState ConsultationConferenceState @default(LEGACY) @map("conference_state")
@@ -2519,11 +2534,22 @@ model Consultation {
   participants ConsultationParticipant[]
   notes        ConsultationNote[]
   record       ConsultationRecord?
+  evidence     ConsultationEvidence?
 
   @@index([researchId])
   @@index([scheduledStart])
   @@index([calendarCancellationPending])
+  @@index([mode, status, scheduledEnd])
   @@map("consultations")
+}
+
+model ConsultationEvidence {
+  consultationId String @id @map("consultation_id") @db.Uuid
+  mimeType       String @map("mime_type") @db.VarChar(40)
+  data           Bytes
+  consultation   Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+
+  @@map("consultation_evidence")
 }
 
 model ConsultationRecord {
@@ -2555,6 +2581,12 @@ model ConsultationParticipant {
   attendanceStatus AttendanceStatus @default(INVITED) @map("attendance_status")
   joinedAt         DateTime?        @map("joined_at")
   leftAt           DateTime?        @map("left_at")
+  qrDigest         String?          @unique @map("qr_digest") @db.VarChar(64)
+  qrExpiresAt      DateTime?        @map("qr_expires_at")
+  verifiedAt       DateTime?        @map("verified_at")
+  verifiedById     String?          @map("verified_by_id") @db.Uuid
+  verificationMethod String?       @map("verification_method") @db.VarChar(12)
+  verificationReason String?       @map("verification_reason") @db.VarChar(500)
 
   consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)

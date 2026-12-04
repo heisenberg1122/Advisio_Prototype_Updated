@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import { PDFDocument } from "pdf-lib";
+import jsQR from "jsqr";
+import { createRequire } from "node:module";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../app.js";
 import { prisma, type InstitutionalRole } from "../lib/prisma.js";
 import { generateToken } from "../middleware/auth.js";
 import { ConsultationCalendarError, googleCalendarService } from "../services/google-calendar.service.js";
 import { syncConsultationCancellation, syncConsultationUpdate } from "../services/consultation-lifecycle.service.js";
+import { processAttendanceDeadlines } from "../services/consultation-attendance.service.js";
 import {
   assertIsolatedIntegrationDatabase, cleanupIntegrationFixture, createIntegrationFixtureScope,
 } from "../test/database-integration.js";
@@ -58,6 +61,7 @@ const change = (user: Account, id: string, body: object) => request(user, `/cons
 const approve = (user: Account, id: string, body = {}) => request(user, `/consultations/${id}/approve`, "PATCH", body);
 const join = (user: Account, id: string) => request(user, `/consultations/${id}/join`, "POST", {});
 const calendar = (user: Account) => request(user, "/calendar?start=2098-07-10T00:00:00.000Z&end=2098-07-14T00:00:00.000Z");
+const { PNG } = createRequire(import.meta.url)("pngjs");
 
 databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
   beforeAll(async () => {
@@ -140,6 +144,120 @@ databaseDescribe("consultation HTTP lifecycle with PostgreSQL", () => {
     if (server?.listening) await stopApi();
     await cleanupIntegrationFixture(prisma, fixture);
     await prisma.$disconnect();
+  });
+
+  it("schedules face-to-face without Google and signs off QR attendance with a private photo", async () => {
+    const created = await add(adviser, schedule("On-campus research review", [student.id, peer.id, dean.id], {
+      ...slot(7), mode: "FACE_TO_FACE", location: "Research Building, Room 204", directions: "Second floor",
+      verifierId: dean.id,
+    }));
+    expect(created.status).toBe(201);
+    expect(created.data.consultation).toMatchObject({ status: "scheduled", meetingUrl: "", consultationMode: "FACE_TO_FACE" });
+    expect(googleCalendarService.createMeetConsultation).not.toHaveBeenCalled();
+    const id = created.data.consultation.id;
+    const path = `/consultations/${id}/attendance`;
+    const action = (user: Account, body: object) => request(user, path, "POST", body);
+    expect((await request(student, path + "/qr", "POST", {})).status).toBe(409);
+    await prisma.consultation.update({ where: { id }, data: {
+      scheduledStart: new Date(Date.now() - 3_600_000), scheduledEnd: new Date(Date.now() + 3_600_000),
+    } });
+    expect((await action(adviser, { action: "open" })).status).toBe(403);
+    expect((await request(outsider, path)).status).toBe(404);
+    expect((await action(dean, { action: "open" })).status).toBe(200);
+    expect((await change(adviser, id, { action: "complete" })).status).toBe(409);
+
+    const getQr = async () => {
+      const qr = await request(student, path + "/qr", "POST", {});
+      expect(qr.status).toBe(200);
+      const bytes = Buffer.from(qr.data.image.split(",")[1], "base64");
+      const pixels = PNG.sync.read(bytes);
+      const code = jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height)?.data;
+      expect(code).toMatch(/^advisio-attendance:/);
+      return code;
+    };
+    const expired = await getQr();
+    await prisma.consultationParticipant.update({
+      where: { consultationId_userId: { consultationId: id, userId: student.id } },
+      data: { qrExpiresAt: new Date(0) },
+    });
+    expect((await action(dean, { action: "scan", code: expired })).status).toBe(409);
+    const code = await getQr();
+    expect((await action(dean, { action: "preview_scan", code })).data).toEqual({ scannedName: "Student Test" });
+    expect((await request(student, path)).data.ownAttendance).toBeNull();
+    const scans = await Promise.all([action(dean, { action: "scan", code }), action(dean, { action: "scan", code })]);
+    expect(scans.map(({ data }) => data.message).sort()).toEqual([
+      "Student Test is already verified.", "Student Test was marked present.",
+    ]);
+    expect(JSON.stringify((await request(student)).data)).not.toContain("qrDigest");
+    const form = new FormData();
+    form.set("action", "complete");
+    const image = PNG.sync.write(new PNG({ width: 2, height: 2 }));
+    form.set("photo", new Blob([Uint8Array.from(image)], { type: "image/png" }), "evidence.png");
+    const completion = await fetch(origin + path, {
+      method: "POST", headers: { Authorization: `Bearer ${dean.token}` }, body: form,
+    });
+    expect(completion.status).toBe(200);
+    expect((await request(student, path)).data).toMatchObject({
+      status: "COMPLETED", attended: 1, invited: 2, ownAttendance: "Present", hasPhoto: true, verifier: "Dean Test",
+    });
+    expect((await request(peer, path)).data.ownAttendance).toBe("Absent");
+    expect((await fetch(origin + path + "/photo", { headers: { Authorization: `Bearer ${outsider.token}` } })).status).toBe(404);
+    expect((await fetch(origin + path + "/photo", { headers: { Authorization: `Bearer ${student.token}` } })).headers.get("content-type")).toBe("image/png");
+  });
+
+  it("approves a student face-to-face request and keeps unattended outcomes pending until sign-off", async () => {
+    const created = await add(student, schedule("Research progress discussion", [], {
+      ...slot(6), mode: "FACE_TO_FACE", adviserId: adviser.id, location: "Library meeting room",
+    }));
+    expect(created.status).toBe(201);
+    const id = created.data.consultation.id;
+    expect((await approve(adviser, id)).status).toBe(200);
+    expect(googleCalendarService.createMeetConsultation).not.toHaveBeenCalled();
+    await prisma.consultation.update({ where: { id }, data: {
+      scheduledStart: new Date(Date.now() - 99_000_000), scheduledEnd: new Date(Date.now() - 98_000_000),
+    } });
+    await processAttendanceDeadlines();
+    await processAttendanceDeadlines();
+    await processAttendanceDeadlines();
+    expect(await prisma.notification.count({ where: { entityId: id, title: "Reminder: confirm face-to-face consultation" } })).toBe(1);
+    const path = `/consultations/${id}/attendance`;
+    expect((await request(student, path)).data.status).toBe("AWAITING_CONFIRMATION");
+    expect((await request(adviser, path, "POST", { action: "did_not_take_place", reason: "Student did not arrive." })).status).toBe(200);
+    expect((await request(student, path)).data).toMatchObject({
+      status: "DID_NOT_TAKE_PLACE", outcomeReason: "Student did not arrive.", ownAttendance: null,
+    });
+  });
+
+  it("reschedules an in-person appointment and supports manual attendance without a photo", async () => {
+    const created = await add(adviser, schedule("Research poster review", [student.id, peer.id], {
+      ...slot(5), mode: "FACE_TO_FACE", location: "Research office",
+    }));
+    expect(created.status).toBe(201);
+    const id = created.data.consultation.id;
+    const edit = {
+      action: "reschedule", revision: created.data.consultation.revision,
+      ...slot(7), location: "Library, Room 205", directions: "Enter from the main lobby",
+    };
+    const edited = await change(adviser, id, edit);
+    expect(edited.status).toBe(200);
+    expect(edited.data.consultation).toMatchObject({
+      location: "Library, Room 205", directions: "Enter from the main lobby", meetingUrl: "",
+    });
+    expect((await change(adviser, id, edit)).data.consultation.revision).toBe(edited.data.consultation.revision);
+    expect(googleCalendarService.updateConsultation).not.toHaveBeenCalled();
+    await prisma.consultation.update({ where: { id }, data: {
+      scheduledStart: new Date(Date.now() - 7_200_000), scheduledEnd: new Date(Date.now() - 3_600_000),
+    } });
+    const path = `/consultations/${id}/attendance`;
+    expect((await request(adviser, path, "POST", { action: "manual", studentId: student.id, reason: "" })).status).toBe(400);
+    expect((await request(adviser, path, "POST", { action: "manual", studentId: student.id, reason: "No student phone available." })).status).toBe(200);
+    expect((await request(adviser, path, "POST", { action: "complete" })).status).toBe(200);
+    expect((await request(adviser, path)).data).toMatchObject({
+      status: "COMPLETED", hasPhoto: false, roster: expect.arrayContaining([
+        expect.objectContaining({ userId: student.id, method: "MANUAL", present: true }),
+        expect.objectContaining({ userId: peer.id, absent: true }),
+      ]),
+    });
   });
 
   it("shares a pending student request with the exact adviser, then issues one invitation on concurrent approval", async () => {

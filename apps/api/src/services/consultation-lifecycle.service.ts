@@ -9,6 +9,7 @@ import {
   ConsultationCalendarError, googleCalendarService, googleMeetUrl,
 } from "./google-calendar.service.js";
 import type { AuthenticatedUser } from "../middleware/auth.js";
+import { assertAttendanceVerifier, processAttendanceDeadlines } from "./consultation-attendance.service.js";
 
 export const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const consultationError = (statusCode: number, message: string) =>
@@ -22,6 +23,7 @@ export async function lockConsultationSchedules(
   tx: Prisma.TransactionClient,
   organizerId: string,
   participantIds: string[],
+  verifierId?: string | null,
 ) {
   const advisers = await tx.collegeMembership.findMany({
     where: {
@@ -31,7 +33,7 @@ export async function lockConsultationSchedules(
     },
     select: { userId: true },
   });
-  const userIds = [...new Set([organizerId, ...advisers.map(({ userId }) => userId)])].sort();
+  const userIds = [...new Set([organizerId, ...advisers.map(({ userId }) => userId), ...(verifierId ? [verifierId] : [])])].sort();
   // Different projects can share the same adviser. Lock people in a consistent order.
   for (const userId of userIds) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`consultation-schedule:${userId}`}, 0))`;
@@ -131,10 +133,12 @@ export function recipientWorkspaces(user: Prisma.UserGetPayload<{ select: typeof
 
 export async function notifyConsultation(
   tx: Prisma.TransactionClient,
-  consultation: Pick<Consultation, "id" | "title" | "revision" | "research">,
+  consultation: Pick<Consultation, "id" | "title" | "revision" | "research"> &
+    Partial<Pick<Consultation, "mode" | "location" | "scheduledStart">>,
   ids: string[],
   title: string,
   recordRevision?: number,
+  attendanceLink = false,
 ) {
   if (!ids.length) return;
   const users = await tx.user.findMany({
@@ -146,13 +150,17 @@ export async function notifyConsultation(
     audience: workspace.id,
     type: "CONSULTATION_SCHEDULED" as const,
     title,
-    message: consultation.title,
+    message: consultation.mode === "FACE_TO_FACE" && consultation.location && consultation.scheduledStart
+      ? `${consultation.title} · ${consultation.location} · ${consultation.scheduledStart.toLocaleString("en-PH", {
+        dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila",
+      })} Philippine time`
+      : consultation.title,
     entityType: "Consultation",
     entityId: consultation.id,
     actionUrl: (workspace.id === "researcher" || workspace.id === "adviser"
       ? `${workspace.homeUrl}?tab=consultations&consultationId=${consultation.id}`
       : `${workspace.routePrefix}/consultations?consultationId=${consultation.id}`) +
-        (recordRevision ? "&record=1" : ""),
+        (recordRevision ? "&record=1" : attendanceLink ? "&attendance=1" : ""),
     deduplicationKey: `consultation:${consultation.id}:${recordRevision ? `record:${recordRevision}` : consultation.revision}:${recipient.id}:${workspace.id}:${title}`,
   })));
   if (data.length) await tx.notification.createMany({ data, skipDuplicates: true });
@@ -273,7 +281,26 @@ export async function consultationEventOptions(
   };
 }
 
-export async function provisionConsultation(id: string, user: AuthenticatedUser, range?: ConsultationTime) {
+export async function provisionConsultation(id: string, user: AuthenticatedUser, range?: ConsultationTime):
+Promise<{ row: Consultation; warning?: string; failed?: boolean }> {
+  const inPerson = await prisma.consultation.findUnique({ where: { id }, select: { mode: true } });
+  if (inPerson?.mode === "FACE_TO_FACE") return withConsultationLock(id, async (tx, row) => {
+    await assertOrganizer(tx, row, user);
+    if (row.research.status === "ARCHIVED") throw consultationError(409, "Archived projects cannot schedule consultations.");
+    if (row.status === "SCHEDULED") return { row };
+    if (row.status !== "REQUESTED" || !row.verifierId) throw consultationError(409, "This consultation is no longer awaiting approval.");
+    const time = range ?? { start: row.scheduledStart, end: row.scheduledEnd };
+    if (time.start <= new Date()) throw consultationError(409, "Choose a new time for this request before approving.");
+    await assertAttendanceVerifier(tx, row.verifierId, row.research.collegeId);
+    const userIds = await lockConsultationSchedules(tx, user.id, row.participants.map(({ userId }) => userId), row.verifierId);
+    await assertConsultationTimeAvailable(tx, userIds, time, id);
+    const changed = await tx.consultation.update({ where: { id }, include: consultationInclude, data: {
+      scheduledStart: time.start, scheduledEnd: time.end, status: "SCHEDULED", conferenceState: "NOT_APPLICABLE",
+      revision: { increment: 1 },
+    } });
+    await notifyConsultation(tx, changed, row.participants.map(({ userId }) => userId), "Face-to-face consultation approved");
+    return { row: changed };
+  });
   // Persist the Calendar identity and any approved time before contacting Google.
   await withConsultationLock(id, async (tx, row) => {
     await assertOrganizer(tx, row, user, true);
@@ -437,6 +464,7 @@ export function startConsultationCalendarWorker() {
     if (running) return;
     running = true;
     try {
+      await processAttendanceDeadlines();
       await prisma.consultation.updateMany({
         where: { meetingKind: "INSTANT", status: "ONGOING", scheduledEnd: { lte: new Date() } },
         data: { status: "COMPLETED", revision: { increment: 1 } },

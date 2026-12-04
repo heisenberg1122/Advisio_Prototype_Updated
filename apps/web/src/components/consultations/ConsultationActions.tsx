@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import type { ConsultationProof } from "@/lib/consultation-store";
 import { ConsultationMeetingForm, useRefreshConsultations, type ConsultationEdit } from "./ConsultationMeetingForm";
 import { ConsultationRecordButton } from "./ConsultationRecordButton";
+import { ConsultationAttendanceButton } from "./ConsultationAttendance";
 
 export async function joinConsultation(id: string, onError: (message: string) => void) {
   const meeting = window.open("about:blank", "_blank");
@@ -46,11 +47,12 @@ export function ConsultationActions({ item, viewerId, canWithdraw = false, appro
   const refresh = useRefreshConsultations();
   const status = item.status.toLowerCase();
   const instant = item.meetingKind?.toLowerCase() === "instant";
+  const faceToFace = item.consultationMode === "FACE_TO_FACE";
   const requested = status === "requested";
   const provisioning = status === "provisioning";
   const scheduled = status === "scheduled";
   const ongoing = status === "ongoing";
-  const canComplete = item.canComplete && !item.calendarUpdatePending &&
+  const canComplete = !faceToFace && item.canComplete && !item.calendarUpdatePending &&
     (ongoing || (scheduled && Date.parse(item.scheduledStart || "") <= Date.now()));
   const dates = item.scheduledStart && item.scheduledEnd ? { scheduledStart: item.scheduledStart, scheduledEnd: item.scheduledEnd } : null;
   const canManage = Boolean(item.canManage);
@@ -64,17 +66,21 @@ export function ConsultationActions({ item, viewerId, canWithdraw = false, appro
     onSuccess: ({ warning }, value) => {
       setConfirm(null);
       setNotice(warning || ({
-        approve: "Meeting ready.", cancel: "Consultation cancelled.", decline: "Request declined.", complete: "Advisio session completed.",
+        approve: faceToFace ? "Face-to-face consultation approved." : "Meeting ready.", cancel: "Consultation cancelled.", decline: "Request declined.", complete: "Advisio session completed.",
       })[value]);
     },
     onSettled: () => { void refresh(); },
   });
-  const canCancel = (canManage && (provisioning || scheduled || ongoing)) || (canWithdraw && requested);
+  const canCancel = (canManage && (provisioning || scheduled || ongoing) &&
+    (!faceToFace || Date.parse(item.scheduledEnd || "") > Date.now())) || (canWithdraw && requested);
   const command = (value: "approve" | "cancel" | "decline" | "complete") => {
     setNotice("");
     action.mutate(value);
   };
-  const record = <ConsultationRecordButton id={item.id} status={item.status} scheduledStart={item.scheduledStart} proof={item.proof} />;
+  const record = <>
+    {faceToFace && item.location && <ConsultationAttendanceButton id={item.id} />}
+    {(!faceToFace || status === "completed") && <ConsultationRecordButton id={item.id} status={item.status} scheduledStart={item.scheduledStart} proof={item.proof} />}
+  </>;
   if (!canManage && !canCancel && !canComplete) return record;
 
   return <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
@@ -86,7 +92,7 @@ export function ConsultationActions({ item, viewerId, canWithdraw = false, appro
     </>}
     {canManage && provisioning && <Button type="button" size="sm" disabled={action.isPending} onClick={() => command("approve")}>Retry Google Calendar</Button>}
     {canManage && item.calendarUpdatePending && <span role="status">Calendar edit awaiting sync</span>}
-    {canManage && scheduled && !instant && dates && !item.calendarUpdatePending && <Button type="button" size="sm" variant="secondary" disabled={action.isPending} onClick={() => openEdit("reschedule")}>Edit</Button>}
+    {canManage && scheduled && !instant && dates && !item.calendarUpdatePending && (!faceToFace || Date.parse(dates.scheduledStart) > Date.now()) && <Button type="button" size="sm" variant="secondary" disabled={action.isPending} onClick={() => openEdit("reschedule")}>Edit</Button>}
     {canCancel && <Button type="button" size="sm" variant="secondary" disabled={action.isPending} onClick={() => setConfirm("cancel")}>{requested ? "Withdraw request" : "Cancel consultation"}</Button>}
     {canComplete && <Button type="button" size="sm" variant="secondary" disabled={action.isPending} onClick={() => setConfirm("complete")}>{instant ? "End Advisio session" : "Mark complete"}</Button>}
     {confirm && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm consultation change">

@@ -20,6 +20,7 @@
     "@tanstack/react-query-devtools": "^5.101.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.21.0",
     "motion": "14.9.0",
     "pdfjs-dist": "^6.4.299",

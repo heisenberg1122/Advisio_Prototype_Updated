@@ -367,7 +367,7 @@ router.get(
         prisma.consultation.findMany({
           where: {
             ...consultationAudience(user),
-            status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING", "COMPLETED"] },
+            status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING", "COMPLETED", "AWAITING_CONFIRMATION", "DID_NOT_TAKE_PLACE"] },
             scheduledStart: { lt: range.end },
             scheduledEnd: { gt: range.start },
           },
@@ -469,7 +469,8 @@ router.get(
           startsAt: event.scheduledStart,
           endsAt: event.scheduledEnd,
           allDay: false,
-          location: event.conferenceState === "MANUAL" ? "Existing Google Meet link" : joinableConsultationUrl(event) ? "Google Meet" : null,
+          location: event.mode === "FACE_TO_FACE" ? event.location
+            : event.conferenceState === "MANUAL" ? "Existing Google Meet link" : joinableConsultationUrl(event) ? "Google Meet" : null,
           meetingUrl: joinableConsultationUrl(event),
           visibility: "PARTICIPANTS",
           program: event.research.program,

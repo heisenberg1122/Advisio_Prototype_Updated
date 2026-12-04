@@ -29,6 +29,7 @@ export function ConsultationBooking({
   const { user } = useAuth();
   const refresh = useRefreshConsultations();
   const [isOpen, setIsOpen] = useState(false);
+  const [faceToFace, setFaceToFace] = useState(false);
   const [projectChoice, setProjectChoice] = useState(projectId || "");
   const selectedProjectId =
     projectChoice || (projects.length === 1 ? projects[0].id : "");
@@ -123,6 +124,9 @@ export function ConsultationBooking({
         adviserId,
         title,
         description: fields.get("description"),
+        ...(faceToFace ? {
+          mode: "FACE_TO_FACE", location: fields.get("location"), directions: fields.get("directions"),
+        } : {}),
         scheduledStart: start.toISOString(),
         scheduledEnd: new Date(
           start.getTime() + duration * 60_000,
@@ -180,6 +184,20 @@ export function ConsultationBooking({
         subtitle="Your adviser will review and confirm the schedule."
       >
         <form onSubmit={submit} className="flex flex-col gap-4 text-sm">
+          <label className="flex flex-col gap-1 font-semibold">Consultation type
+            <select className={inputClass} value={faceToFace ? "FACE_TO_FACE" : "GOOGLE_MEET"} onChange={(event) => setFaceToFace(event.target.value === "FACE_TO_FACE")}>
+              <option value="GOOGLE_MEET">Google Meet</option>
+              <option value="FACE_TO_FACE">Face-to-face</option>
+            </select>
+          </label>
+          {faceToFace && <>
+            <label className="flex flex-col gap-1 font-semibold">Proposed location
+              <input name="location" required maxLength={250} className={inputClass} placeholder="Building and room" />
+            </label>
+            <label className="flex flex-col gap-1 font-semibold">Directions (optional)
+              <textarea name="directions" maxLength={500} rows={2} className={inputClass} />
+            </label>
+          </>}
           {projects.length > 1 ? (
             <label className="flex flex-col gap-1 font-semibold">
               Research project

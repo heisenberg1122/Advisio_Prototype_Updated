@@ -166,7 +166,7 @@ describe("researcher consultation booking", () => {
     await mount();
     expect(dialog().textContent).toContain("Solo research project");
     expect(dialog().textContent).not.toContain("Choose a group");
-    expect(dialog().querySelectorAll("select")).toHaveLength(3);
+    expect(field("Consultation type").value).toBe("GOOGLE_MEET");
     expect(field("Assigned adviser").value).toBe("adviser");
     await change(field("Discussion topic"), "Review architecture proposal");
     await change(field("Preferred date"), "2098-12-03");

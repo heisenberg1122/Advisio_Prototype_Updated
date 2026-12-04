@@ -116,10 +116,10 @@ describe("faculty consultation workspaces", () => {
     await list("dean", ["DEAN"], "college-a", { view: "history" });
     const unresolved = {
       scheduledEnd: { lte: expect.any(Date) },
-      status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING"] },
+      status: { in: ["REQUESTED", "PROVISIONING", "SCHEDULED", "ONGOING", "AWAITING_CONFIRMATION"] },
     };
     expect(findConsultations.mock.calls[0][0].where.OR).toEqual([
-      { status: { in: ["COMPLETED", "CANCELLED"] } },
+      { status: { in: ["COMPLETED", "CANCELLED", "DID_NOT_TAKE_PLACE"] } },
       unresolved,
     ]);
     await list("dean", ["DEAN"], "college-a", { view: "history", status: "UNRECORDED" });

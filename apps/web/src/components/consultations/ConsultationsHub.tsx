@@ -33,6 +33,11 @@ export function consultationStart(item: ConsultationItem): Date | null {
 
 function statusOf(item: ConsultationItem, past: boolean) {
   const status = (item.status || "").toLowerCase();
+  if (status === "did_not_take_place") return { tone: "closed", label: "Did not take place" };
+  if (item.consultationMode === "FACE_TO_FACE") {
+    if (status === "completed") return { tone: "done", label: "Completed" };
+    if (status === "awaiting_confirmation" || (status === "scheduled" && past)) return { tone: "past", label: "Awaiting confirmation" };
+  }
   if (CLOSED.has(status)) return { tone: "closed", label: status === "declined" || status === "rejected" ? "Declined" : "Cancelled" };
   if (PENDING.has(status)) return { tone: "pending", label: past ? "Request not confirmed" : "Pending approval" };
   if (status === "provisioning") return { tone: "pending", label: item.conferenceState === "failed" ? "Calendar setup failed" : "Preparing Google Meet" };
@@ -44,6 +49,7 @@ function statusOf(item: ConsultationItem, past: boolean) {
 }
 
 function placeOf(item: ConsultationItem) {
+  if (item.consultationMode === "FACE_TO_FACE" && item.location) return `Face-to-face · ${item.location}`;
   if (item.meetingUrl) return item.conferenceState === "manual" || item.conferenceState === "legacy" ? "Existing Meet link" : "Google Meet";
   if (item.mode && !/to be confirmed/i.test(item.mode)) return item.mode;
   return null;
@@ -79,7 +85,7 @@ export function ConsultationsHub({
   const now = Date.now();
   const rows = (consultations as HubItem[]).map((item) => {
     const start = consultationStart(item);
-    const past = item.status === "completed" || (item.scheduledEnd ? Date.parse(item.scheduledEnd) < now : start ? start.getTime() + 3_600_000 < now : false);
+    const past = ["completed", "awaiting_confirmation", "did_not_take_place"].includes(item.status) || (item.scheduledEnd ? Date.parse(item.scheduledEnd) < now : start ? start.getTime() + 3_600_000 < now : false);
     return { item, start, past, status: statusOf(item, past) };
   });
   type Row = (typeof rows)[number];

@@ -38,6 +38,7 @@ export function consultationProof(id: string, record: ProofFields | null, viewer
 }
 
 function recordable(row: Consultation) {
+  if (row.mode === "FACE_TO_FACE") return row.status === "COMPLETED";
   return row.status === "COMPLETED" ||
     (["SCHEDULED", "ONGOING"].includes(row.status) && row.scheduledStart <= new Date() && !row.pendingCalendarUpdate);
 }
@@ -114,7 +115,7 @@ async function recordView(
   const reviewers = maySubmit && signers.organizer?.id === user.id ? signers.reviewers.map((person) => ({
     id: person.id, name: nameOf(person),
   })) : [];
-  const verified = reviewers.length && record?.actualTimeSource !== "GOOGLE_MEET"
+  const verified = row.mode !== "FACE_TO_FACE" && reviewers.length && record?.actualTimeSource !== "GOOGLE_MEET"
     ? await googleCalendarService.consultationActualTimes(row.meetingUrl, row.scheduledStart, row.scheduledEnd) : null;
   const actualTimes = reviewers.length ? verified ? { ...verified, source: "GOOGLE_MEET" }
     : record ? { actualStart: record.actualStart, actualEnd: record.actualEnd, source: record.actualTimeSource }
@@ -188,7 +189,7 @@ export async function updateConsultationRecord(id: string, user: AuthenticatedUs
       }
       const reviewer = reviewers.find(({ id }) => id === action.reviewerId);
       if (!reviewer) throw consultationError(400, "Choose an eligible invited participant to review the record.");
-      const verified = record?.actualTimeSource === "GOOGLE_MEET" ? record
+      const verified = row.mode === "FACE_TO_FACE" ? null : record?.actualTimeSource === "GOOGLE_MEET" ? record
         : await googleCalendarService.consultationActualTimes(row.meetingUrl, row.scheduledStart, row.scheduledEnd);
       const suppliedTimes = Boolean(action.actualStart || action.actualEnd);
       const actualStart = verified?.actualStart ?? (action.actualStart ? new Date(action.actualStart) : suppliedTimes ? null : record?.actualStart);

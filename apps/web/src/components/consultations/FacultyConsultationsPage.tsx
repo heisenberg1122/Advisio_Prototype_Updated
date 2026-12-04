@@ -25,11 +25,14 @@ const statusLabels = {
   ONGOING: "In progress",
   COMPLETED: "Completed",
   CANCELLED: "Cancelled",
+  AWAITING_CONFIRMATION: "Awaiting confirmation",
+  DID_NOT_TAKE_PLACE: "Did not take place",
 };
 
 const historyOutcomes = {
   COMPLETED: { label: "Completed", tone: "done" },
   CANCELLED: { label: "Cancelled", tone: "attention" },
+  DID_NOT_TAKE_PLACE: { label: "Did not take place", tone: "attention" },
   UNRECORDED: { label: "Outcome unrecorded", tone: "waiting" },
 } as const;
 const emptyHistoryFilters = { search: "", from: "", to: "", status: "" };
@@ -73,6 +76,8 @@ const statusTones: Record<Consultation["status"], StatusTone> = {
   ONGOING: "live",
   COMPLETED: "done",
   CANCELLED: "neutral",
+  AWAITING_CONFIRMATION: "waiting",
+  DID_NOT_TAKE_PLACE: "attention",
 };
 const dateTime = new Intl.DateTimeFormat("en-PH", {
   dateStyle: "medium",
@@ -298,7 +303,7 @@ function ConsultationWorkspace({ workspace, scope, viewerId }: { workspace: Work
             {items.map((item) => {
               const meeting = !history && Boolean(item.meetingUrl);
               const start = new Date(item.scheduledStart);
-              const outcome = item.status === "COMPLETED" || item.status === "CANCELLED" ? historyOutcomes[item.status] : historyOutcomes.UNRECORDED;
+              const outcome = item.status === "COMPLETED" || item.status === "CANCELLED" || item.status === "DID_NOT_TAKE_PLACE" ? historyOutcomes[item.status] : historyOutcomes.UNRECORDED;
               const advisers = item.research.members?.map(({ user }) => `${user.firstName} ${user.lastName}`.trim()).join(", ");
               return (
                 <li key={item.id} id={`consultation-${item.id}`} tabIndex={-1}>
@@ -319,6 +324,7 @@ function ConsultationWorkspace({ workspace, scope, viewerId }: { workspace: Work
                         <time dateTime={item.scheduledStart}>{timeOnly.format(start)}</time>
                         {" – "}
                         <time dateTime={item.scheduledEnd}>{timeOnly.format(new Date(item.scheduledEnd))}</time>
+                        {item.consultationMode === "FACE_TO_FACE" && <> · Face-to-face{item.location && ` · ${item.location}`}</>}
                         {history && <span className="mt-1 block">Current adviser · {advisers || "Unassigned"}</span>}
                         {meeting && <ConsultationMeetAccess coHostName={item.meetCoHostName} />}
                       </>
@@ -329,6 +335,7 @@ function ConsultationWorkspace({ workspace, scope, viewerId }: { workspace: Work
                           {item.proof?.status === "awaiting_confirmation" ? "Awaiting confirmation"
                             : item.proof?.status === "correction_requested" ? "Correction requested"
                             : item.proof?.status === "confirmed" ? "Completed · Record confirmed"
+                            : item.consultationMode === "FACE_TO_FACE" ? statusLabels[item.status]
                             : history && item.status !== "CANCELLED" ? "Awaiting record"
                             : history ? outcome.label : item.conferenceState === "FAILED" && item.status === "PROVISIONING" ? "Calendar setup failed" : statusLabels[item.status]}
                         </StatusDot>

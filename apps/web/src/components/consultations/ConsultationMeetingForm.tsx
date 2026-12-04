@@ -16,6 +16,10 @@ export type ConsultationEdit = {
   participants?: { userId: string; user: { firstName: string; lastName: string } }[];
   createdBy?: string;
   revision?: number;
+  consultationMode?: string;
+  location?: string | null;
+  directions?: string | null;
+  verifierId?: string | null;
 };
 
 const fieldClass = "min-h-11 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2";
@@ -100,11 +104,15 @@ export function ConsultationMeetingForm({ projects, initialProjectId, instant = 
   adviserGuide?: boolean;
 }) {
   const refresh = useRefreshConsultations();
+  const { user } = useAuth();
+  const [faceToFace, setFaceToFace] = useState(edit?.consultationMode === "FACE_TO_FACE");
   const [projectId, setProjectId] = useState(initialProjectId || (projects.length === 1 ? projects[0].id : ""));
   const [selected, setSelected] = useState<Recipient[]>(() => (edit?.participants || [])
     .filter(({ userId }) => userId !== viewerId && userId !== edit?.createdBy)
     .map(({ userId, user }) => ({ id: userId, name: `${user.firstName} ${user.lastName}`, roles: [] })));
   const [changeParticipants, setChangeParticipants] = useState(false);
+  const verifierOptions = selected.filter(({ id, roles }) => id === edit?.verifierId ||
+    roles.some((role) => /adviser|coordinator|professor|dean/i.test(role)));
   const request = useRef<{ payload: string; key: string } | null>(null);
   const meeting = useMutation({
     mutationFn: async (fields: FormData) => {
@@ -114,14 +122,20 @@ export function ConsultationMeetingForm({ projects, initialProjectId, instant = 
       const end = rawEnd ? new Date(`${rawEnd}:00+08:00`) : new Date(+start + 3_600_000);
       const schedule = instant ? {} : { scheduledStart: start.toISOString(), scheduledEnd: end.toISOString() };
       const participantIds = selected.map(({ id }) => id).sort();
+      const venue = faceToFace ? {
+        location: String(fields.get("location") || "").trim(),
+        directions: String(fields.get("directions") || "").trim(),
+        verifierId: String(fields.get("verifierId") || "") || undefined,
+      } : {};
       if (edit) return apiClient.patch<{ warning?: string }>(`/api/consultations/${edit.id}${propose ? "/approve" : ""}`, {
         ...schedule,
-        ...(!propose ? { action: "reschedule", revision: edit.revision, ...(changeParticipants ? { participantIds } : {}) } : {}),
+        ...(!propose ? { action: "reschedule", revision: edit.revision, ...venue, ...(changeParticipants ? { participantIds } : {}) } : {}),
       });
       const payload = {
         researchId: projectId, instant, title: String(fields.get("topic") || "").trim(),
         description: String(fields.get("description") || "").trim(),
         meetingUrl: String(fields.get("meetingUrl") || "").trim(),
+        ...(faceToFace ? { mode: "FACE_TO_FACE", ...venue } : {}),
         participantIds, ...schedule,
       };
       const fingerprint = JSON.stringify(payload);
@@ -142,9 +156,15 @@ export function ConsultationMeetingForm({ projects, initialProjectId, instant = 
   const title = propose ? "Approve with a new time" : edit ? "Edit consultation" : instant ? "Start an instant Google Meet" : "Schedule a consultation";
 
   return <Modal isOpen onClose={() => { if (!meeting.isPending) onClose(); }} title={title}
-    subtitle={edit ? edit.title : "Invited participants receive the same meeting link."} maxWidth="lg">
+    subtitle={edit ? edit.title : faceToFace ? "Invited participants receive the time and location." : "Invited participants receive the same meeting link."} maxWidth="lg">
     <form onSubmit={submit} className="flex flex-col gap-4 text-sm">
       {!edit && <>
+        {!instant && <label className="grid gap-1 font-semibold">Consultation type
+          <select value={faceToFace ? "FACE_TO_FACE" : "GOOGLE_MEET"} onChange={(event) => setFaceToFace(event.target.value === "FACE_TO_FACE")} className={fieldClass}>
+            <option value="GOOGLE_MEET">Google Meet</option>
+            <option value="FACE_TO_FACE">Face-to-face</option>
+          </select>
+        </label>}
         {projects.length === 1 && isSoloResearch(projects[0]) ? <p><strong>Research project:</strong> {researchProjectLabel(projects[0])}</p> : <label className="grid gap-1 font-semibold">Research project
           <select required value={projectId} onChange={(event) => { setProjectId(event.target.value); setSelected([]); }} className={fieldClass}
             data-guide={adviserGuide ? "adviser-consultation-group" : undefined} data-guide-empty={!projects.length}>
@@ -172,13 +192,26 @@ export function ConsultationMeetingForm({ projects, initialProjectId, instant = 
         <input name="end" type="datetime-local" className={fieldClass} />
         <span className="text-xs font-normal">Defaults to one hour after the start.</span>
       </label>}
-      {!edit && !instant && <label className="grid gap-1 font-semibold">Existing Google Meet link (optional)
+      {!edit && !instant && !faceToFace && <label className="grid gap-1 font-semibold">Existing Google Meet link (optional)
         <input name="meetingUrl" type="url" maxLength={500} className={fieldClass} placeholder="Generate a new room when blank" />
       </label>}
+      {faceToFace && (propose ? <p><strong>Location</strong> {edit?.location}</p> : <>
+        <label className="grid gap-1 font-semibold">Location<input name="location" required maxLength={250} defaultValue={edit?.location || ""} className={fieldClass} placeholder="Building and room" /></label>
+        <label className="grid gap-1 font-semibold">Directions (optional)<textarea name="directions" rows={2} maxLength={500} defaultValue={edit?.directions || ""} className={fieldClass} /></label>
+      </>)}
       {edit?.participants && !propose && <label className="flex items-center gap-2">
         <input type="checkbox" checked={changeParticipants} onChange={(event) => setChangeParticipants(event.target.checked)} /> Change participants
       </label>}
       {(!edit || changeParticipants) && <RecipientPicker key={projectId} projectId={projectId} instant={instant} selected={selected} setSelected={setSelected} />}
+      {faceToFace && !propose && <label className="grid gap-1 font-semibold">Faculty verifier
+        <select name="verifierId" required defaultValue={edit?.verifierId || user?.id || ""} className={fieldClass} key={projectId}>
+          <option value="">Choose a verifier</option>
+          {user && <option value={user.id}>Me</option>}
+          {edit?.createdBy && edit.createdBy === edit.verifierId && edit.createdBy !== user?.id &&
+            <option value={edit.createdBy}>Consultation organizer</option>}
+          {verifierOptions.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>}
       {meeting.error && <p role="alert" className={feedbackClass}>{meeting.error.message}</p>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" disabled={meeting.isPending} onClick={onClose}>Close</Button>
