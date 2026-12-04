@@ -128,7 +128,7 @@ function AttendanceScanner({ onScan }: { onScan: (code: string) => void }) {
     {camera ? <>
       <video ref={video} playsInline muted className="aspect-video w-full rounded-xl bg-black object-contain" aria-label="Camera preview" />
       <Button variant="secondary" onClick={() => setCamera(false)}>Stop camera</Button>
-    </> : <Button onClick={() => { setError(""); setCamera(true); }}>Start camera</Button>}
+    </> : <Button onClick={() => { setError(""); setCamera(true); }}>Scan QR Code</Button>}
     <label className="grid gap-1">Scan a QR image
       <input type="file" accept="image/*" className={inputStyle} onChange={(event) => {
         const file = event.target.files?.[0];
