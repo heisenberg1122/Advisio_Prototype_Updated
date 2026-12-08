@@ -56,7 +56,7 @@ function StudentNavigation({ collapsed, onNavigate }: { collapsed: boolean; onNa
   const destination = researcherDestination(usePathname(), useSearchParams());
   const { projectHref, activeParticipationMode } = useActiveProjectContext();
   const visibleGroups = groups.map((group) => ({ ...group, items: group.items
-    .filter(({ id }) => activeParticipationMode !== "SOLO" || (id !== "group" && id !== "messages"))
+    .filter(({ id }) => activeParticipationMode !== "SOLO" || id !== "group")
     .map((item) => ({ ...item, label: activeParticipationMode === "SOLO" && item.id === "documents" ? "Documents & Files" : item.label })) }));
   const activeGroup = visibleGroups.find(({ items }) => items.some(({ id }) => id === destination))?.id;
   const [disclosure, setDisclosure] = useState<{ from: string | null; open?: string }>();

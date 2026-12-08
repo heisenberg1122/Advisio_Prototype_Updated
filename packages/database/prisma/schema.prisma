@@ -2916,6 +2916,10 @@ model DashboardConfig {
 // ─────────────────────────────────────────────────────────────
 
 model ChatGroup {
+  kind                   String   @default("GROUP") @db.VarChar(10)
+  directKey              String?  @unique @map("direct_key") @db.VarChar(120)
+  collegeId              String?  @map("college_id") @db.Uuid
+  programId              String?  @map("program_id") @db.Uuid
   id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title                  String   @db.VarChar(200)
   description            String?  @db.Text

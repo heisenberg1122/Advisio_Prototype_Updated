@@ -167,9 +167,7 @@ function StudentDashboardContent() {
   const isSoloProject = isSoloResearch(activeProject || (!researchData?.projects?.length ? activeWorkspace : null));
   useEffect(() => {
     if (!isSoloProject) return;
-    if (["group-chats", "chat"].includes(activeTab)) {
-      router.replace(projectSelection.projectHref("/student/inbox"));
-    } else if (activeTab === "group" && projectSection === "my-group") {
+    if (activeTab === "group" && projectSection === "my-group") {
       router.replace(projectSelection.projectHref("/student/dashboard?tab=group"));
     }
   }, [isSoloProject, activeTab, projectSection, projectSelection.activeProjectId]);
@@ -1065,7 +1063,7 @@ function StudentDashboardContent() {
     { id: "consultations", label: "Consultations", icon: "ti-calendar-event", badge: consultations.length, matches: ["consultations", "consultation-repo", "consultation-requests", "conferencing"] },
     { id: "history", label: "Consultation History", icon: "ti-history", matches: ["history"] },
     { id: "milestones", label: "Workflow Milestones", icon: "ti-timeline", matches: ["milestones", "progress"] },
-    { id: "group-chats", label: "Group Chat", icon: "ti-messages", matches: ["group-chats", "chat"] },
+    { id: "group-chats", label: "Messages", icon: "ti-messages", matches: ["group-chats", "chat"] },
   ];
 
   const canStartProject = canCreateResearch && !researchData?.projects?.length && !hasSavedProject && !savedProjectQuery.isPending && !savedProjectQuery.isError;
@@ -2047,10 +2045,10 @@ function StudentDashboardContent() {
               </section>;
             })(),
             "group-chats": (
-              !isSoloProject && <StudentGroupChats triggerToast={triggerToast} />
+              <StudentGroupChats triggerToast={triggerToast} />
             ),
             chat: (
-              !isSoloProject && <StudentGroupChats triggerToast={triggerToast} />
+              <StudentGroupChats triggerToast={triggerToast} />
             ),
             workspace: (
               <FilesPageSkeleton className="p-4 sm:p-4 lg:p-4" />

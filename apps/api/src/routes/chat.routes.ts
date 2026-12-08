@@ -4,7 +4,11 @@ import { requireAuth } from "../middleware/auth";
 import { sseManager } from "../realtime/sse";
 import { planResearchGroupChat } from "../services/research-group-chat";
 
+import { chatDirectoryContext, chatPersonSelect, chatRecipientWhere, chatSearchWhere, studentChatWhere } from "../services/chat-directory.service.js";
+import { createFacultyConversation, addConversationPeople } from "../services/chat-conversation.service.js";
+
 const router = Router();
+const chatCollegeWhere = (req: Request) => ({ OR: [{ collegeId: null }, { collegeId: req.user!.collegeId || "00000000-0000-0000-0000-000000000000" }] });
 
 const FACULTY_ROLES = ["ADVISER", "RESEARCH_COORDINATOR", "PANELIST", "DEAN"] as const;
 const FACULTY_ROLE_SET = new Set<string>(FACULTY_ROLES);
@@ -18,8 +22,8 @@ const personSelect = {
   roles: { select: { role: { select: { name: true } } } },
 } as const;
 
-function fullName(user: { firstName: string; middleName?: string | null; lastName: string }) {
-  return [user.firstName, user.middleName, user.lastName].filter(Boolean).join(" ");
+function fullName(user: { firstName: string; middleName?: string | null; lastName: string } | null | undefined) {
+  return user ? [user.firstName, user.middleName, user.lastName].filter(Boolean).join(" ") : "Unavailable account";
 }
 
 function primaryRole(roles: string[]) {
@@ -33,43 +37,9 @@ function primaryRole(roles: string[]) {
         : role.charAt(0) + role.slice(1).toLowerCase();
 }
 
-function isFaculty(roles: string[]) {
-  return roles.some((role) => FACULTY_ROLE_SET.has(role));
-}
-
 async function databaseUser(req: Request) {
   if (!req.user) return null;
   return prisma.user.findUnique({ where: { id: req.user.id }, select: personSelect });
-}
-
-async function assignedStudentIds(facultyUserId: string) {
-  const users = await prisma.user.findMany({
-    where: {
-      status: "ACTIVE",
-      roles: { some: { role: { name: "RESEARCHER" } } },
-      memberships: {
-        some: {
-          leftAt: null,
-          research: {
-            OR: [
-              { createdBy: facultyUserId },
-              {
-                members: {
-                  some: {
-                    userId: facultyUserId,
-                    leftAt: null,
-                    projectRole: { in: ["ADVISER", "COORDINATOR"] },
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    },
-    select: { id: true },
-  });
-  return new Set(users.map((user) => user.id));
 }
 
 function mapMessage(message: any) {
@@ -110,76 +80,30 @@ async function notifyParticipants(chatGroupId: string, eventType: string, data: 
 
 router.use(requireAuth);
 
-// Faculty receive a role-aware directory. Students can never call this endpoint successfully.
+// Search is intersected with permissions; paging never widens the audience.
 router.get("/recipients", async (req: Request, res: Response) => {
   try {
-    const current = await databaseUser(req);
-    if (!current || !isFaculty(req.user!.roles)) {
-      res.status(403).json({ error: "Faculty messaging access is required" });
-      return;
-    }
-
+    const programId = typeof req.query.programId === "string" && req.query.programId ? req.query.programId : undefined;
+    const scope = await chatDirectoryContext(prisma, req.user!, programId);
     const category = String(req.query.category || "eligible");
-    const search = String(req.query.query || "").trim();
-    const includeFaculty = category !== "assigned_students";
-    const includeStudents = category === "assigned_students" || category === "eligible";
-    const filters: any[] = [];
-
-    if (includeFaculty) {
-      const requestedRole = category === "advisers"
-        ? "ADVISER"
-        : category === "professors"
-          ? "RESEARCH_COORDINATOR"
-          : category === "panelists"
-            ? "PANELIST"
-            : null;
-      filters.push({
-        id: { not: current.id },
-        roles: { some: { role: { name: requestedRole || { in: [...FACULTY_ROLES] } } } },
-      });
-    }
-
-    const assignedIds = includeStudents ? await assignedStudentIds(current.id) : new Set<string>();
-    if (assignedIds.size > 0) filters.push({ id: { in: [...assignedIds] } });
-    if (filters.length === 0) {
-      res.json({ recipients: [] });
-      return;
-    }
-
-    const users = await prisma.user.findMany({
-      where: {
-        status: "ACTIVE",
-        OR: filters,
-        ...(search ? {
-          OR: [
-            { firstName: { contains: search, mode: "insensitive" } },
-            { middleName: { contains: search, mode: "insensitive" } },
-            { lastName: { contains: search, mode: "insensitive" } },
-            { email: { contains: search, mode: "insensitive" } },
-          ],
-        } : {}),
-      },
-      select: personSelect,
-      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-      take: 200,
-    });
-
-    res.json({
-      recipients: users.map((user) => {
-        const roles = user.roles.map((entry) => entry.role.name as string);
-        return {
-          id: user.id,
-          name: fullName(user),
-          email: user.email,
-          roles,
-          role: primaryRole(roles),
-          isAssignedStudent: assignedIds.has(user.id),
-        };
-      }),
-    });
+    const search = String(req.query.query || "").trim().slice(0, 100);
+    const page = Math.max(1, Math.min(100000, parseInt(String(req.query.page), 10) || 1));
+    const pageSize = 50;
+    const where = { AND: [chatRecipientWhere(req.user!, category, programId), chatSearchWhere(search)] };
+    const [users, total, studentCount, programs] = await Promise.all([
+      prisma.user.findMany({ where, select: chatPersonSelect, orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }], skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.user.count({ where }),
+      prisma.user.count({ where: studentChatWhere(req.user!, programId) }),
+      scope.isDean ? prisma.program.findMany({ where: { collegeId: scope.college.id, isActive: true }, select: { id: true, name: true, code: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    ]);
+    res.json({ scope, programs, studentCount, pagination: { page, pageSize, total, hasMore: page * pageSize < total }, recipients: users.map(user => {
+      const roles = user.roles.map(entry => entry.role.name as string);
+      return { id: user.id, name: fullName(user), email: user.email, universityId: user.universityId, program: user.program, college: user.college,
+        roles, role: primaryRole(roles), isStudent: roles.includes("RESEARCHER"), isAssignedStudent: false };
+    }) });
   } catch (error: any) {
-    console.error("[ChatRoutes] Failed to fetch eligible recipients:", error);
-    res.status(500).json({ error: "Failed to fetch eligible recipients" });
+    if (!error.statusCode) console.error("[ChatRoutes] Failed to fetch recipients:", error);
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : "The contact list could not be loaded. Please try again." });
   }
 });
 
@@ -192,7 +116,7 @@ router.get("/", async (req: Request, res: Response) => {
     }
 
     const groups = await prisma.chatGroup.findMany({
-      where: { participants: { some: { userId: current.id, status: { in: ["PENDING", "ACCEPTED"] } } } },
+      where: { AND: [{ participants: { some: { userId: current.id, status: { in: ["PENDING", "ACCEPTED"] } } } }, { OR: [{ collegeId: null }, { collegeId: req.user!.collegeId || "00000000-0000-0000-0000-000000000000" }] }] },
       include: {
         participants: { include: { user: { select: personSelect } }, orderBy: { invitedAt: "asc" } },
         messages: { orderBy: { createdAt: "asc" } },
@@ -212,7 +136,9 @@ router.get("/", async (req: Request, res: Response) => {
         : 0;
       chats.push({
         id: group.id,
-        title: group.title,
+        title: group.kind === "DIRECT" ? fullName(group.participants.find(p => p.userId !== current.id)?.user) : group.title,
+        kind: group.kind,
+        lastMessage: accepted ? group.messages.at(-1)?.message.slice(0, 150) : undefined,
         description: group.description || "",
         createdByAdviserId: group.createdByAdviserId,
         adviserName: group.adviserName,
@@ -250,85 +176,14 @@ router.get("/", async (req: Request, res: Response) => {
 
 router.post("/", async (req: Request, res: Response) => {
   try {
-    const current = await databaseUser(req);
-    if (!current || !isFaculty(req.user!.roles)) {
-      res.status(403).json({ error: "Only authorized faculty can create group conversations" });
-      return;
-    }
-
-    const title = String(req.body.title || "").trim();
-    const description = String(req.body.description || "").trim();
-    const rawParticipantIds: unknown[] = Array.isArray(req.body.participantIds) ? req.body.participantIds : [];
-    const participantIds = [...new Set(rawParticipantIds.map((value) => String(value)))].filter(
-      (id) => id !== current.id,
-    );
-    if (!title || participantIds.length === 0) {
-      res.status(400).json({ error: "A title and at least one recipient are required" });
-      return;
-    }
-
-    const candidates = await prisma.user.findMany({
-      where: { id: { in: participantIds }, status: "ACTIVE" },
-      select: personSelect,
-    });
-    if (candidates.length !== participantIds.length) {
-      res.status(400).json({ error: "One or more recipients are unavailable" });
-      return;
-    }
-
-    const assignedIds = await assignedStudentIds(current.id);
-    let includesStudents = false;
-    for (const candidate of candidates) {
-      const roles = candidate.roles.map((entry) => entry.role.name as string);
-      if (isFaculty(roles)) continue;
-      if (roles.includes("RESEARCHER") && req.body.includeStudents === true && assignedIds.has(candidate.id)) {
-        includesStudents = true;
-        continue;
-      }
-      res.status(403).json({ error: `You are not allowed to invite ${fullName(candidate)}` });
-      return;
-    }
-
-    const creatorRoles = current.roles.map((entry) => entry.role.name as string);
-    const created = await prisma.$transaction(async (tx) => {
-      const group = await tx.chatGroup.create({
-        data: {
-          title: title.slice(0, 200),
-          description,
-          createdByAdviserId: current.email,
-          adviserName: fullName(current),
-          createdByUserId: current.id,
-          isFacultyOnly: !includesStudents,
-          participants: {
-            create: [
-              {
-                userId: current.id,
-                roleSnapshot: creatorRoles[0] || "ADVISER",
-                status: "ACCEPTED",
-                isAdmin: true,
-                respondedAt: new Date(),
-                lastReadAt: new Date(),
-              },
-              ...candidates.map((candidate) => ({
-                userId: candidate.id,
-                roleSnapshot: candidate.roles[0]?.role.name || "RESEARCHER",
-                status: "PENDING" as const,
-                invitedByUserId: current.id,
-              })),
-            ],
-          },
-        },
-      });
-      return group;
-    });
-
-    const event = { chatId: created.id };
-    sseManager.sendToUser(current.id, "chat:updated", event);
-    candidates.forEach((candidate) => sseManager.sendToUser(candidate.id, "chat:invitation", event));
-    res.status(201).json({ chat: created });
+    const result = await createFacultyConversation(req.user!, req.body || {});
+    const event = { chatId: result.chat.id };
+    sseManager.sendToUser(req.user!.id, "chat:updated", event);
+    result.recipientIds.forEach(id => sseManager.sendToUser(id, result.direct ? "chat:updated" : "chat:invitation", event));
+    res.status(result.reused ? 200 : 201).json({ chat: result.chat, reused: result.reused });
   } catch (error: any) {
-    console.error("[ChatRoutes] Failed to create chat group:", error);
-    res.status(500).json({ error: "Failed to create chat group" });
+    if (!error.statusCode) console.error("[ChatRoutes] Failed to create conversation:", error);
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : "The conversation could not be started. Your selection is still available; please try again." });
   }
 });
 
@@ -476,7 +331,7 @@ router.patch("/invitations/:invId", async (req: Request<{ invId: string }>, res:
       return;
     }
     const invitation = await prisma.chatParticipant.findFirst({
-      where: { id: req.params.invId, userId: current.id, status: "PENDING" },
+      where: { id: req.params.invId, userId: current.id, status: "PENDING", chatGroup: chatCollegeWhere(req) },
     });
     if (!invitation) {
       res.status(404).json({ error: "Invitation not found" });
@@ -498,7 +353,7 @@ router.get("/:id/messages", async (req: Request<{ id: string }>, res: Response) 
   try {
     const current = await databaseUser(req);
     const membership = current && await prisma.chatParticipant.findUnique({
-      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id } },
+      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id }, chatGroup: chatCollegeWhere(req) },
     });
     if (!membership || membership.status !== "ACCEPTED") {
       res.status(404).json({ error: "Conversation not found" });
@@ -517,12 +372,12 @@ router.post("/:id/messages", async (req: Request<{ id: string }>, res: Response)
   try {
     const current = await databaseUser(req);
     const message = String(req.body.message || "").trim();
-    if (!message) {
-      res.status(400).json({ error: "Message content cannot be empty" });
+    if (!message || message.length > 10000) {
+      res.status(400).json({ error: "Enter a message of up to 10,000 characters." });
       return;
     }
     const membership = current && await prisma.chatParticipant.findUnique({
-      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id } },
+      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id }, chatGroup: chatCollegeWhere(req) },
     });
     if (!current || !membership || membership.status !== "ACCEPTED") {
       res.status(404).json({ error: "Conversation not found" });
@@ -556,7 +411,7 @@ router.post("/:id/read", async (req: Request<{ id: string }>, res: Response) => 
     return;
   }
   const result = await prisma.chatParticipant.updateMany({
-    where: { chatGroupId: req.params.id, userId: current.id, status: "ACCEPTED" },
+    where: { chatGroupId: req.params.id, userId: current.id, status: "ACCEPTED", chatGroup: chatCollegeWhere(req) },
     data: { lastReadAt: new Date() },
   });
   if (!result.count) {
@@ -566,11 +421,22 @@ router.post("/:id/read", async (req: Request<{ id: string }>, res: Response) => 
   res.json({ ok: true });
 });
 
+router.post("/:id/participants", async (req, res) => {
+  try {
+    const result = await addConversationPeople(req.user!, String(req.params.id), req.body || {});
+    await notifyParticipants(result.chat.id, "chat:updated", { chatId: result.chat.id });
+    result.recipientIds.forEach(id => sseManager.sendToUser(id, "chat:invitation", { chatId: result.chat.id }));
+    res.json({ chat: { id: result.chat.id }, invited: result.recipientIds.length });
+  } catch (error: any) {
+    res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : "People could not be added. Please try again." });
+  }
+});
+
 router.delete("/:id/participants/:participantId", async (req: Request<{ id: string; participantId: string }>, res: Response) => {
   try {
     const current = await databaseUser(req);
     const admin = current && await prisma.chatParticipant.findUnique({
-      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id } },
+      where: { chatGroupId_userId: { chatGroupId: req.params.id, userId: current.id }, chatGroup: chatCollegeWhere(req) },
     });
     const target = await prisma.chatParticipant.findFirst({
       where: { id: req.params.participantId, chatGroupId: req.params.id },
@@ -579,6 +445,8 @@ router.delete("/:id/participants/:participantId", async (req: Request<{ id: stri
       res.status(403).json({ error: "Group administrator access is required" });
       return;
     }
+    const chat = await prisma.chatGroup.findUnique({ where: { id: req.params.id }, select: { kind: true } });
+    if (chat?.kind === "DIRECT") { res.status(400).json({ error: "Private chats always contain two people. Create a group to include others." }); return; }
     if (!target || target.userId === current.id) {
       res.status(400).json({ error: "This member cannot be removed" });
       return;

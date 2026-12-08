@@ -136,6 +136,7 @@ const tests = spawnSync(
     "src/routes/dean-monitoring.integration.test.ts",
     "src/routes/consultation-lifecycle.integration.test.ts",
     "src/routes/mail-workspace.integration.test.ts",
+    "src/routes/chat-directory.integration.test.ts",
     "src/routes/workflow-access.integration.test.ts",
     "src/services/audit-remediation.integration.test.ts",
     "src/services/audit-trail.integration.test.ts",

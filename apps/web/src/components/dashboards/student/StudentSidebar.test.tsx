@@ -10,7 +10,7 @@ vi.mock("@/providers/active-project-provider", () => ({ useActiveProjectContext:
 vi.mock("@/hooks/use-sidebar-collapsed", () => ({ useSidebarCollapsed: () => ({ collapsed: false, toggle: () => {} }) }));
 vi.mock("@/components/layout/AppSidebar", () => ({ AppSidebar: ({ renderNavigation }: any) => renderNavigation({ collapsed: false, onNavigate: () => {} }) }));
 
-it("updates solo and group navigation on project switching while retaining adviser Inbox", async () => {
+it("retains private Messages and adviser Inbox for solo research while switching group navigation", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -19,7 +19,7 @@ it("updates solo and group navigation on project switching while retaining advis
   try {
     await act(async () => root.render(render()));
     expect(host.querySelector('[data-guide="nav-group"]')).toBeNull();
-    expect(host.querySelector('[data-guide="nav-messages"]')).toBeNull();
+    expect(host.querySelector('[data-guide="nav-messages"]')?.getAttribute("href")).toBe("/student/dashboard?tab=group-chats&projectId=SOLO");
     expect(host.querySelector('[data-guide="nav-documents"]')?.textContent).toBe("Documents & Files");
     expect(host.querySelector('[data-guide="nav-inbox"]')?.getAttribute("href")).toBe("/student/inbox?projectId=SOLO");
     expect(host.querySelector('[aria-label="Research Workspace sections"]')?.textContent).not.toContain("Group");

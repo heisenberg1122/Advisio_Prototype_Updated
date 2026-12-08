@@ -1,0 +1,205 @@
+.nc-form {
+  display: grid;
+  gap: 16px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.nc-scope {
+  display: grid;
+  gap: 3px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--color-surface-muted);
+}
+.nc-scope span,
+.nc-notice,
+.nc-person > span,
+.nc-pagination,
+.nc-privacy {
+  color: var(--color-text-secondary);
+}
+.nc-notice {
+  border-left: 3px solid #b7791f;
+  padding-left: 12px;
+}
+.nc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.nc-filters label {
+  flex: 1 1 180px;
+}
+.nc-form label:not(.nc-contact):not(.nc-search) {
+  display: grid;
+  gap: 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.nc-form :is(select, input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  min-height: 44px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.nc-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding-inline: 12px;
+}
+.nc-form .nc-search input {
+  border: 0;
+  background: transparent;
+  padding-inline: 0;
+  min-width: 0;
+}
+.nc-select-all,
+.nc-pagination button,
+.nc-selection button,
+.nc-error button {
+  min-height: 44px;
+  text-align: left;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+.nc-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--color-surface-muted);
+  border-radius: 10px;
+}
+.nc-contacts {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.nc-contacts > p {
+  padding: 20px;
+}
+.nc-contact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  cursor: pointer;
+  min-height: 64px;
+}
+.nc-contact + .nc-contact {
+  border-top: 1px solid var(--color-border);
+}
+.nc-contact:hover,
+.nc-contact[data-selected="true"] {
+  background: var(--color-surface-muted);
+}
+.nc-contact input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+.nc-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  border-radius: 50%;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.nc-person {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.nc-person strong {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.nc-person > span {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.nc-pagination,
+.nc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nc-pagination {
+  font-size: 0.875rem;
+}
+.nc-privacy {
+  padding: 12px 14px;
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-surface-muted);
+  font-size: 0.9375rem;
+}
+.nc-group-options summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.nc-group-options label {
+  margin-block: 10px;
+}
+.nc-primary {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 700;
+  background: var(--color-primary);
+  color: var(--college-on-primary, #fff);
+}
+.nc-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.nc-error {
+  display: grid;
+  gap: 4px;
+  color: #b91c1c;
+  padding: 12px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+}
+.new-chat-dialog :is(input, select, textarea, button, summary):focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .nc-footer > button {
+    width: 100%;
+  }
+  .nc-avatar {
+    display: none;
+  }
+  .nc-contacts {
+    max-height: 230px;
+  }
+}
