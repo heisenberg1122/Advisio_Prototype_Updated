@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   academicDetailsSchema,
   academicSelfReportSchema,
+  workflowAcademicDefaultsSchema,
 } from "./academic-details.js";
 
 const first = {
@@ -11,6 +12,11 @@ const first = {
   academicYear: "2026-2027",
 };
 describe("workflow academic details", () => {
+  it("does not require student year or section in shared workflow settings", () => {
+    const shared = { researchCourse: "Research 2", academicTerm: "Second semester", academicYear: "2026-2027" };
+    expect(workflowAcademicDefaultsSchema.parse(shared)).toMatchObject({ yearLevel: "", section: "" });
+    expect(academicDetailsSchema.safeParse(shared).success).toBe(false);
+  });
   it("supports Research 1 and Research 2 in the same year in different semesters", () => {
     expect(academicDetailsSchema.parse(first).yearLevel).toBe("4th year");
     expect(

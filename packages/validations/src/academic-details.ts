@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-export const academicDetailsSchema = z
+export const workflowAcademicDefaultsSchema = z
   .object({
     researchCourse: z.string().trim().min(1).max(100),
-    yearLevel: z.string().trim().min(1).max(50),
+    yearLevel: z.string().trim().max(50).default(""),
     academicTerm: z.enum(["First semester", "Second semester", "Summer"]),
     academicYear: z
       .string()
@@ -22,6 +22,10 @@ export const academicDetailsSchema = z
       message: "The academic year must span consecutive years.",
     },
   );
+export const academicDetailsSchema = workflowAcademicDefaultsSchema.refine(
+  (value) => Boolean(value.yearLevel),
+  { path: ["yearLevel"], message: "The student's year level is required." },
+);
 export type AcademicDetails = z.infer<typeof academicDetailsSchema>;
 
 export const academicApprovalSchema = z

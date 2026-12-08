@@ -3,18 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { apiClient } from "@/lib/api-client";
 import { WorkflowAcademics } from "./WorkflowAcademics";
-import {
-  AcademicFields,
-  academicButton,
-  emptyAcademicDetails,
-} from "./AcademicFields";
-import {
-  academicDetailsSchema,
-  type AcademicDetails,
-} from "@research-management/validations";
+import { academicButton, academicInput } from "./AcademicFields";
+import type { AcademicDetails } from "@research-management/validations";
+import "./workflow-access.css";
 import { Modal } from "@/components/ui/Modal";
 const button =
-  "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-xs font-bold text-[var(--color-text-primary)] disabled:opacity-50";
+  "min-h-11 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2.5 text-base font-semibold text-[var(--color-text-primary)] disabled:opacity-50";
 export function WorkflowAccessManager({
   workflowId,
   workflowName,
@@ -37,10 +31,8 @@ export function WorkflowAccessManager({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<any>(null);
-  const [academicDetails, setAcademicDetails] =
-    useState<AcademicDetails>(emptyAcademicDetails);
-  const [verifyAcademics, setVerifyAcademics] = useState(false);
-  const [makeCurrent, setMakeCurrent] = useState(false);
+  const [correction, setCorrection] = useState("");
+  const [selectedRequests, setSelectedRequests] = useState<string[]>([]);
   useEffect(() => {
     setTab(requestId ? "Join requests" : "Members");
     setSelected({});
@@ -49,6 +41,7 @@ export function WorkflowAccessManager({
     setNotice("");
     setSearch("");
     setReview(null);
+    setSelectedRequests([]);
   }, [workflowId, requestId]);
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search), 250);
@@ -96,24 +89,50 @@ export function WorkflowAccessManager({
         `/api/workflows/access/${entry.id}/${value === "resend" ? "resend" : "decision"}`,
         {
           action: value,
-          ...(value === "approve" &&
-            verifyAcademics && {
-              academicApproval: { details: academicDetails, makeCurrent },
-            }),
         },
       );
       setNotice(
         value === "resend"
           ? "Invitation reminder sent."
-          : "Workflow access updated.",
+          : value === "approve"
+            ? `${entry.user.firstName} has joined the workflow.`
+            : "Workflow access updated.",
       );
       await refresh();
+      setSelectedRequests((ids) => ids.filter((id) => id !== entry.id));
       setReview(null);
     } catch (e: any) {
       setError(e.message);
     } finally {
       setBusy(false);
     }
+  }
+  async function approveSelected() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    let approved = 0;
+    const failed: string[] = [];
+    for (const id of selectedRequests) {
+      try {
+        await apiClient.post(`/api/workflows/access/${id}/decision`, {
+          action: "approve",
+        });
+        approved++;
+      } catch {
+        failed.push(id);
+      }
+    }
+    setSelectedRequests(failed);
+    setNotice(
+      `${approved} ${approved === 1 ? "student approved" : "students approved"}.`,
+    );
+    if (failed.length)
+      setError(
+        `${failed.length} requests could not be approved. They remain selected so you can review or retry them.`,
+      );
+    await refresh();
+    setBusy(false);
   }
   async function send(ids: string[]) {
     setBusy(true);
@@ -184,13 +203,13 @@ export function WorkflowAccessManager({
       ? pending
       : entries.filter((e) => e.kind === "INVITATION");
   return (
-    <div className="space-y-4">
+    <div className="workflow-access space-y-4">
       <div
         className="flex flex-wrap gap-2"
         role="tablist"
         aria-label="Workflow access"
       >
-        {["Members", "Join requests", "Invitations", "Academic details"].map(
+        {["Members", "Join requests", "Invitations", "Workflow settings"].map(
           (t) => (
             <button
               type="button"
@@ -232,7 +251,7 @@ export function WorkflowAccessManager({
           {(access.error as Error).message}
         </p>
       )}
-      {tab === "Academic details" ? (
+      {tab === "Workflow settings" ? (
         <WorkflowAcademics key={workflowId} workflowId={workflowId} />
       ) : tab === "Members" ? (
         <>
@@ -253,14 +272,57 @@ export function WorkflowAccessManager({
           <h3 className="font-bold">
             {tab} for {workflowName}
           </h3>
+          {tab === "Join requests" && (
+            <p className="text-base text-[var(--color-text-secondary)]">
+              Review the student's saved details, then choose Approve. There is
+              no academic form to fill out for each student.
+            </p>
+          )}
           {access.data?.academicDefaults && (
             <p className="text-sm text-[var(--color-text-secondary)]">
-              Academic defaults: {access.data.academicDefaults.researchCourse} ·{" "}
-              {access.data.academicDefaults.yearLevel} ·{" "}
+              {access.data.academicDefaults.researchCourse} ·{" "}
               {access.data.academicDefaults.academicTerm} ·{" "}
               {access.data.academicDefaults.academicYear}
             </p>
           )}
+          {tab === "Join requests" &&
+            !access.isError &&
+            !access.isPending &&
+            pending.length > 1 && (
+              <div className="wa-bulk">
+                <label>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={
+                      pending.filter((e) => !e.correctionRequest).length > 0 &&
+                      pending
+                        .filter((e) => !e.correctionRequest)
+                        .every((e) => selectedRequests.includes(e.id))
+                    }
+                    onChange={(e) =>
+                      setSelectedRequests(
+                        e.target.checked
+                          ? pending
+                              .filter((e) => !e.correctionRequest)
+                              .map((e) => e.id)
+                          : [],
+                      )
+                    }
+                  />
+                  Select requests ready for approval
+                </label>
+                <button
+                  className={academicButton}
+                  disabled={busy || !selectedRequests.length}
+                  onClick={() => void approveSelected()}
+                >
+                  {busy
+                    ? "Approving…"
+                    : `Approve selected (${selectedRequests.length})`}
+                </button>
+              </div>
+            )}
           {tab === "Invitations" && !access.isError && (
             <div className="space-y-3 rounded-xl bg-[var(--color-surface-muted)] p-4">
               <p className="text-sm">
@@ -367,53 +429,77 @@ export function WorkflowAccessManager({
                 tabIndex={e.id === requestId ? -1 : undefined}
                 className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] p-3 ${e.id === requestId ? "ring-2 ring-[var(--color-primary)]" : ""}`}
               >
-                <div>
-                  <strong className="text-sm">
-                    {e.user.firstName} {e.user.lastName}
-                  </strong>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {e.user.email} · {e.user.universityId} ·{" "}
-                    {e.user.program?.name}
-                  </p>
-                  <p className="text-xs">
-                    {new Date(e.createdAt).toLocaleString()} ·{" "}
-                    {e.status.toLowerCase()}
-                  </p>
+                <div className="wa-student">
+                  {e.kind === "REQUEST" && (
+                    <input
+                      aria-label={`Select ${e.user.firstName} ${e.user.lastName}`}
+                      type="checkbox"
+                      disabled={busy || Boolean(e.correctionRequest)}
+                      checked={selectedRequests.includes(e.id)}
+                      onChange={(event) =>
+                        setSelectedRequests((ids) =>
+                          event.target.checked
+                            ? [...ids, e.id]
+                            : ids.filter((id) => id !== e.id),
+                        )
+                      }
+                    />
+                  )}
+                  <div>
+                    <strong className="text-base">
+                      {e.user.firstName} {e.user.lastName}
+                    </strong>
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      {e.user.email} · {e.user.universityId} ·{" "}
+                      {e.user.program?.name}
+                    </p>
+                    <p className="wa-student-academics">
+                      {[
+                        e.user.academicSelfReport?.yearLevel ||
+                          e.user.researcherProfile?.yearLevel ||
+                          e.user.researcherProfile?.academicStage,
+                        e.user.academicSelfReport?.section,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "Academic profile not added yet"}
+                    </p>
+                    <p className="wa-project">
+                      <span>Project:</span>{" "}
+                      {e.user.memberships?.[0]?.research?.title ||
+                        e.user.researcherProfile?.tentativeTitle ||
+                        "No project yet — can be added later"}
+                    </p>
+                    {e.correctionRequest && (
+                      <p className="wa-correction">
+                        Update requested: {e.correctionRequest}
+                      </p>
+                    )}
+                    <p className="text-xs">
+                      {new Date(e.createdAt).toLocaleString()} ·{" "}
+                      {e.status.toLowerCase()}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {e.kind === "REQUEST" ? (
                     <>
+                      <button
+                        className={academicButton}
+                        disabled={busy}
+                        onClick={() => void action(e, "approve")}
+                      >
+                        Approve
+                      </button>
                       <button
                         className={button}
                         disabled={busy}
                         onClick={() => {
-                          const defaults = access.data?.academicDefaults;
-                          setAcademicDetails(
-                            defaults
-                              ? {
-                                  ...defaults,
-                                  section:
-                                    defaults.section ||
-                                    e.user.academicSelfReport?.section ||
-                                    "",
-                                }
-                              : {
-                                  ...emptyAcademicDetails,
-                                  yearLevel:
-                                    e.user.academicSelfReport?.yearLevel ||
-                                    e.user.researcherProfile?.yearLevel ||
-                                    "",
-                                  section:
-                                    e.user.academicSelfReport?.section || "",
-                                },
-                          );
-                          setVerifyAcademics(Boolean(defaults));
-                          setMakeCurrent(false);
-                          setError("");
                           setReview(e);
+                          setCorrection("");
+                          setError("");
                         }}
                       >
-                        Approve
+                        View details
                       </button>
                       <button
                         className={button}
@@ -458,75 +544,112 @@ export function WorkflowAccessManager({
       {review && (
         <Modal
           isOpen
-          title={`Approve ${review.user.firstName} ${review.user.lastName}`}
+          title={`${review.user.firstName} ${review.user.lastName}`}
           onClose={() => {
             if (!busy) setReview(null);
           }}
           maxWidth="xl"
         >
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (verifyAcademics) {
-                const parsed = academicDetailsSchema.safeParse(academicDetails);
-                if (!parsed.success) {
-                  setError(parsed.error.issues[0].message);
-                  return;
+          <div className="space-y-5">
+            <p className="text-base text-[var(--color-text-secondary)]">
+              Check these saved details. The student can update their profile if
+              a correction is needed.
+            </p>
+            <dl className="wa-review">
+              <div>
+                <dt>Email</dt>
+                <dd>{review.user.email}</dd>
+              </div>
+              <div>
+                <dt>Student ID</dt>
+                <dd>{review.user.universityId}</dd>
+              </div>
+              <div>
+                <dt>Year level</dt>
+                <dd>
+                  {review.user.academicSelfReport?.yearLevel ||
+                    review.user.researcherProfile?.yearLevel ||
+                    review.user.researcherProfile?.academicStage ||
+                    "Not added yet"}
+                </dd>
+              </div>
+              <div>
+                <dt>Section</dt>
+                <dd>
+                  {review.user.academicSelfReport?.section ||
+                    "Not added (optional)"}
+                </dd>
+              </div>
+              <div>
+                <dt>Project</dt>
+                <dd>
+                  {review.user.memberships?.[0]?.research?.title ||
+                    review.user.researcherProfile?.tentativeTitle ||
+                    "Can be added later"}
+                </dd>
+              </div>
+            </dl>
+            <form
+              className="space-y-3 border-t border-[var(--color-border)] pt-4"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setBusy(true);
+                setError("");
+                try {
+                  await apiClient.post(
+                    "/api/workflows/access/" + review.id + "/correction",
+                    { message: correction },
+                  );
+                  setNotice(
+                    "Correction requested. The student will be notified.",
+                  );
+                  await refresh();
+                  setReview(null);
+                } catch (e: any) {
+                  setError(e.message);
+                } finally {
+                  setBusy(false);
                 }
-              }
-              void action(review, "approve");
-            }}
-          >
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={verifyAcademics}
-                onChange={(e) => setVerifyAcademics(e.target.checked)}
-                disabled={Boolean(access.data?.academicDefaults) || busy}
-              />
-              Verify academic details with this enrollment
-            </label>
-            {verifyAcademics && (
-              <>
-                <AcademicFields
-                  value={academicDetails}
-                  onChange={setAcademicDetails}
-                  disabled={busy}
+              }}
+            >
+              <label className="block text-base font-semibold">
+                Need the student to change something?
+                <textarea
+                  className={academicInput}
+                  required
+                  maxLength={1000}
+                  rows={3}
+                  value={correction}
+                  onChange={(e) => setCorrection(e.target.value)}
+                  placeholder="For example: Please add your current year level in your profile."
                 />
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={makeCurrent}
-                    onChange={(e) => setMakeCurrent(e.target.checked)}
-                    disabled={busy}
-                  />
-                  Use as current enrollment, replacing the previous selection
-                </label>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  Later or future semesters need a faculty selection.
-                </p>
-              </>
-            )}
+              </label>
+              <button className={button} disabled={busy || !correction.trim()}>
+                Request correction
+              </button>
+            </form>
             {error && (
-              <p role="alert" className="text-sm text-rose-700">
+              <p role="alert" className="text-base text-rose-700">
                 {error}
               </p>
             )}
-            <div className="flex gap-3">
-              <button className={academicButton} disabled={busy}>
-                {busy ? "Approving…" : "Approve enrollment"}
+            <div className="flex flex-wrap gap-3">
+              <button
+                className={academicButton}
+                disabled={busy}
+                onClick={() => void action(review, "approve")}
+              >
+                {busy ? "Please wait…" : "Approve student"}
               </button>
               <button
-                type="button"
                 className={button}
                 disabled={busy}
                 onClick={() => setReview(null)}
               >
-                Cancel
+                Close
               </button>
             </div>
-          </form>
+          </div>
         </Modal>
       )}
     </div>

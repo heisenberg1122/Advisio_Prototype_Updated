@@ -7,6 +7,7 @@ import { buildComingUp, buildJourney, buildLatestUpdates, memberInitials } from 
 import { getAcademicIdentity } from "@/lib/academic-identity";
 import { humanizeTimestamps } from "@/lib/project-overview-display";
 import { WorkflowAccessInbox } from "@/components/workflow/WorkflowAccessInbox";
+import { SavedProjectSetup, useSavedProject } from "@/components/workflow/SavedProjectSetup";
 import { JoinedWorkflows } from "@/components/workflow/JoinedWorkflows";
 import { resolveStudentWorkflow } from "@/lib/student-workflow-context";
 import { TeamEmailInvitation } from "@/components/workflow/TeamEmailInvitation";
@@ -69,6 +70,9 @@ function StudentDashboardContent() {
     router.replace(`/student/dashboard?${params}`);
   }, [requestedTab, searchParams, router]);
   const { user } = useAuth();
+  const savedProjectQuery = useSavedProject(user?.id);
+  const savedProject = savedProjectQuery.data?.profile;
+  const hasSavedProject = savedProject?.researchStatus === "HAS_PROJECT" && !savedProject.projectConnectedAt;
   const queryClient = useQueryClient();
   const { data: apiNotifications = [] } = useStudentNotifications();
 
@@ -145,6 +149,21 @@ function StudentDashboardContent() {
 
   const projectSelection = useActiveProject(researchData?.projects || []);
   const activeProject = projectSelection.project;
+  const setupRecoveryAttempt = useRef("");
+  useEffect(() => {
+    if (!user?.id || savedProjectQuery.isPending || isResearchLoading || isResearchError || isWorkflowEnrollmentLoading || isWorkflowEnrollmentError || !hasSavedProject || !savedProject?.tentativeTitle?.trim() || savedProject.groupSetup === "JOIN_GROUP") return;
+    const enrollments = workflowEnrollmentData?.enrollments || [];
+    const untitled = activeProject?.workflowDraft && !activeProject.title?.trim() && activeProject.createdBy === user.id;
+    if (researchData?.projects?.length && !untitled) return;
+    const workflowId = untitled ? activeProject.workflowInstance?.workflowId : enrollments.length === 1 ? enrollments[0].workflowId : null;
+    if (!workflowId || !enrollments.some((entry: any) => entry.workflowId === workflowId)) return;
+    const key = `${user.id}:${workflowId}`;
+    if (setupRecoveryAttempt.current === key) return;
+    setupRecoveryAttempt.current = key;
+    void apiClient.post("/api/research/onboarding/connect", { workflowId }).then(async () => {
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ["student-research"] }), queryClient.invalidateQueries({ queryKey: ["student-workspaces"] }), queryClient.invalidateQueries({ queryKey: ["saved-onboarding-project", user.id] })]);
+    }).catch(() => { /* Saved details remain available for an explicit retry. */ });
+  }, [user?.id, savedProjectQuery.isPending, savedProject, hasSavedProject, isResearchLoading, isResearchError, isWorkflowEnrollmentLoading, isWorkflowEnrollmentError, workflowEnrollmentData, researchData, activeProject, queryClient]);
   const isSoloProject = isSoloResearch(activeProject || (!researchData?.projects?.length ? activeWorkspace : null));
   useEffect(() => {
     if (!isSoloProject) return;
@@ -1049,7 +1068,7 @@ function StudentDashboardContent() {
     { id: "group-chats", label: "Group Chat", icon: "ti-messages", matches: ["group-chats", "chat"] },
   ];
 
-  const canStartProject = canCreateResearch && !researchData?.projects?.length;
+  const canStartProject = canCreateResearch && !researchData?.projects?.length && !hasSavedProject && !savedProjectQuery.isPending && !savedProjectQuery.isError;
   const homeNextStep = activeProject ? resolveProjectNextStep({
     project: activeProject,
     milestones: manuscriptWorkflowData?.milestones,
@@ -1154,7 +1173,7 @@ function StudentDashboardContent() {
     href: projectSelection.projectHref(`/student/defense/${officialDefenseResult.id}`),
   });
 
-  if (isResearchLoading) {
+  if (isResearchLoading || (!researchData?.projects?.length && savedProjectQuery.isPending)) {
     if (activeTab === "overview") return <DashboardSkeleton />;
     if (["workspace", "submissions"].includes(activeTab)) return <FilesPageSkeleton />;
     if (["consultations", "history"].includes(activeTab)) return <CardsPageSkeleton />;
@@ -1214,7 +1233,7 @@ function StudentDashboardContent() {
                 <ResearcherHomeHero
                   firstName={user?.firstName}
                   solo={isSoloProject}
-                  title={activeProject?.title || (activeProject ? "Research title not added" : "Let\u2019s set up your research project")}
+                  title={activeProject?.title || (activeProject ? "Research title not added" : hasSavedProject ? savedProject?.tentativeTitle || "Your project details are saved" : "Let\u2019s set up your research project")}
                   steps={homeJourney}
                   progress={activeProject && !progressLoading && !progressError && homeJourney.length ? projectProgress : null}
                   workflowName={workflowProject?.workflowInstance?.workflow?.name}
@@ -1231,6 +1250,8 @@ function StudentDashboardContent() {
                   )}
                 />
                 <div className="rcc-workflow-access"><WorkflowAccessInbox /></div>
+                {!activeProject && savedProjectQuery.isError && <p role="alert" className="rounded-xl border border-[var(--color-border)] p-5">We couldn’t check your saved registration details. <button className="min-h-11 font-bold underline" onClick={() => void savedProjectQuery.refetch()}>Try again</button></p>}
+                {(!activeProject || (activeProject.workflowDraft && !activeProject.title?.trim() && activeProject.createdBy === user?.id)) && hasSavedProject && savedProject && <SavedProjectSetup profile={savedProject} enrollments={workflowEnrollmentData?.enrollments || []} onConnected={() => void refetchResearch()} />}
                 {officialDefenseResult && <OverviewDefenseResult decision={officialDefenseResult.decision} releasedOn={overviewDate(officialDefenseResult.releasedAt)} />}
                 {homeNextStep ? (
                   <ResearcherNextStep
@@ -1238,11 +1259,11 @@ function StudentDashboardContent() {
                     now={now}
                     action={homeNextStep.action ? <button type="button" onClick={() => handleProjectAction(homeNextStep.action!)} className="rcc-button rcc-button--primary">{homeNextStep.buttonLabel} <i aria-hidden="true" className="ti ti-arrow-right" /></button> : null}
                   />
-                ) : (
+                ) : hasSavedProject || savedProjectQuery.isError ? null : (
                   <ResearcherNextStep
-                    step={{ label: "Your next step", tone: "neutral", title: canStartProject ? "Register your research project" : "Select your research project", description: canStartProject ? "Add your project to start tracking milestones, deadlines, and consultations here." : "Choose a project, or check with your group leader if you haven\u2019t been added to one yet." }}
+                    step={{ label: "Your next step", tone: "neutral", title: hasRegistrationWorkflow ? "Your workflow is ready" : "Join your professor’s workflow", description: hasRegistrationWorkflow ? "Open your workflow to see the next milestone. You can add your project title when it is needed." : "Use your professor’s invitation link or code. Your saved profile will be used automatically." }}
                     now={now}
-                    action={<button type="button" onClick={() => canStartProject ? setShowCreateModal(true) : handleTabChange("group")} className="rcc-button rcc-button--primary">{canStartProject ? "Get started" : "View projects"} <i aria-hidden="true" className="ti ti-arrow-right" /></button>}
+                    action={<button type="button" onClick={() => handleTabChange("tasks")} className="rcc-button rcc-button--primary">{hasRegistrationWorkflow ? "Open workflow" : "Find or join a workflow"} <i aria-hidden="true" className="ti ti-arrow-right" /></button>}
                   />
                 )}
                 <div className="rh-columns">
@@ -1253,7 +1274,7 @@ function StudentDashboardContent() {
                       calendarHref={projectSelection.projectHref("/student/calendar")}
                       onBookConsultation={() => handleTabChange("consultations")}
                     />
-                  ) : homeGettingStarted}
+                  ) : hasSavedProject ? null : homeGettingStarted}
                   {(activeProject || homeUpdates.length > 0) && (
                     <ResearcherLatestUpdates
                       items={homeUpdates}
@@ -1655,7 +1676,7 @@ function StudentDashboardContent() {
                 )}
               </section>
             ),
-            group: (
+            group: !activeProject && hasSavedProject && savedProject ? (<div className="space-y-5"><WorkflowAccessInbox /><SavedProjectSetup profile={savedProject} enrollments={workflowEnrollmentData?.enrollments || []} onConnected={() => void refetchResearch()} /></div>) : (
               <div className="mp-project-container space-y-5">
                 {isResearchError ? (
                   <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">

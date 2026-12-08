@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { academicDetailsSchema } from "./academic-details.js";
+import { workflowAcademicDefaultsSchema } from "./academic-details.js";
 
 export const targetCompletionDateSchema = z
   .string()
@@ -31,7 +31,7 @@ export const workflowStageSchema = z.object({
 
 export const createWorkflowSchema = z
   .object({
-    academicDefaults: academicDetailsSchema.optional(),
+    academicDefaults: workflowAcademicDefaultsSchema.optional(),
     researchTypeId: z.string().uuid("Invalid research type ID"),
     name: z.string().trim().min(3).max(150),
     description: z.string().optional(),

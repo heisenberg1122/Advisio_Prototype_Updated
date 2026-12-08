@@ -4,6 +4,12 @@ Researchers can join a published workflow and start its available milestones wit
 
 ## Researcher flow
 
+Students who selected **I already have a project** during registration see their saved title in the dashboard. Approving their workflow request connects those details to a project and workspace in the same database transaction. Existing projects are reused; an untitled participation owned by the student can receive the saved title without replacing its files or progress. Workflows with a Title Proposal milestone keep the title provisional until faculty approval.
+
+Students who were already enrolled before this change can recover their saved setup from the dashboard. A single eligible workflow is resumed automatically; students with multiple workflows choose the correct workflow. Existing group invitation codes keep using the normal group access checks.
+
+Professors set the research course, semester, and academic year once under **Workflow settings**. Approvals reuse those shared settings and each student's saved year level and section. The approval action needs no academic form. Faculty can request a correction from **View details**, and the student updates their information and resubmits. Bulk approval excludes requests awaiting correction and reports any individual failures.
+
 1. Join the professor's workflow from Tasks & Requirements.
 2. Open an available milestone and choose Start this milestone. Choose an existing workspace or work individually.
 3. Complete the milestone: send an adviser request, submit proposed titles, or work on a document.
@@ -21,6 +27,8 @@ Starting creates an untitled participation record, with `workflowDraft=true`, be
 - Completing the currently configured milestones does not close an untitled participation as a completed research project. Later published milestones reopen its workflow.
 
 ## Database rollout
+
+For the saved-project and approval improvements, also apply `20261208000100_workflow_join_corrections` and `20261208000200_onboarding_project_connection`, then regenerate Prisma and rebuild the validations package before deploying the API and frontend. These add nullable fields; existing profiles and enrollments are preserved. No bulk production backfill is needed: recovery only uses the authenticated student's own saved profile and authorized enrollment.
 
 Apply migrations through `20261027000200_workflow_participation` before running this version. Existing projects default to `workflowDraft=false`. The preceding Title Proposal migrations are also required.
 

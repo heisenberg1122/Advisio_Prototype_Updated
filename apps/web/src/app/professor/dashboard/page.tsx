@@ -3002,8 +3002,9 @@ function ProfessorDashboardContent() {
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base outline-none focus:border-[#f6a800] focus:ring-2 focus:ring-amber-100"
                 />
               </div>
-              <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={includeAcademicDetails} onChange={(event) => setIncludeAcademicDetails(event.target.checked)} />Set academic defaults for students</label>
-              {includeAcademicDetails && <AcademicFields value={newAcademicDetails} onChange={setNewAcademicDetails} disabled={saving} />}
+              <label className="flex min-h-11 items-center gap-3 text-base font-semibold"><input type="checkbox" checked={includeAcademicDetails} onChange={(event) => setIncludeAcademicDetails(event.target.checked)} />Set the course and semester once for this workflow</label>
+              <p className="text-base text-slate-600">These details are reused when students join. Their year level and section come from their own profiles. You can also add these later in Workflow settings.</p>
+              {includeAcademicDetails && <AcademicFields value={newAcademicDetails} onChange={setNewAcademicDetails} disabled={saving} shared />}
             </div>
 
             {!user?.program?.id && (

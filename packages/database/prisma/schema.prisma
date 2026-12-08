@@ -727,6 +727,7 @@ model ResearcherProfile {
   groupSetup       String?                    @map("group_setup") @db.VarChar(50)
   invitationCode   String?                    @map("invitation_code") @db.VarChar(100)
   tentativeTitle   String?                    @map("tentative_title") @db.VarChar(300)
+  projectConnectedAt DateTime?                @map("project_connected_at")
   researchType     String?                    @map("research_type") @db.VarChar(30)
   interests        String[]                   @default([])
   status           ResearcherOnboardingStatus @default(NOT_STARTED)
@@ -2993,6 +2994,7 @@ model ChatParticipant {
 }
 
 model WorkflowAccessEntry {
+  correctionRequest String? @map("correction_request") @db.VarChar(1000)
   academicApproval Json? @map("academic_approval")
   id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workflowId   String      @map("workflow_id") @db.Uuid

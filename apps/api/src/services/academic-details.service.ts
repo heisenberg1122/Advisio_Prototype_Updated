@@ -1,5 +1,6 @@
 import {
   academicDetailsSchema,
+  workflowAcademicDefaultsSchema,
   type AcademicDetails,
 } from "@research-management/validations";
 import type { Prisma } from "../lib/prisma.js";
@@ -7,6 +8,30 @@ import type { Prisma } from "../lib/prisma.js";
 export function readAcademicDetails(value: unknown): AcademicDetails | null {
   const parsed = academicDetailsSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+// Workflow settings own the course and term. The student's saved profile owns
+// their year and section; a class default must never replace those values.
+export async function resolveEnrollmentAcademics(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  value: unknown,
+): Promise<AcademicDetails | null> {
+  const shared = workflowAcademicDefaultsSchema.safeParse(value);
+  if (!shared.success) return null;
+  const [selfReport, profile] = await Promise.all([
+    tx.academicSelfReport.findUnique({ where: { userId } }),
+    tx.researcherProfile.findUnique({ where: { userId } }),
+  ]);
+  return readAcademicDetails({
+    ...shared.data,
+    yearLevel:
+      selfReport?.yearLevel ||
+      profile?.yearLevel ||
+      profile?.academicStage ||
+      shared.data.yearLevel,
+    section: selfReport ? selfReport.section : shared.data.section,
+  });
 }
 
 export function academicDetailsAreEffective(

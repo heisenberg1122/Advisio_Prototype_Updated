@@ -579,8 +579,7 @@ function ResearchStatus({ form, update }: { form: FormState; update: any }) {
         </div>
       )}
       <SkipNote>
-        This information is optional and can be updated from your researcher
-        profile later.
+        Your project details will be saved. Once your account and workflow membership are approved, Advisio will reuse them so you don’t need to type them again. Your professor’s title approval requirements still apply.
       </SkipNote>
     </div>
   );

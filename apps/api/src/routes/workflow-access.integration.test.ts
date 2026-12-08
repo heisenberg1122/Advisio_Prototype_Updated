@@ -142,6 +142,14 @@ databaseDescribe(
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
       if (fixture.databaseVerified) {
+        const createdProjects = await prisma.researchProject.findMany({ where: { createdBy: { in: fixture.userIds } }, select: { id: true } });
+        const projectIds = createdProjects.map(p => p.id);
+        if (projectIds.length) {
+          await prisma.researchProject.updateMany({ where: { id: { in: projectIds } }, data: { workflowInstanceId: null } });
+          await prisma.workflowInstance.deleteMany({ where: { researchId: { in: projectIds } } });
+          await prisma.researchProject.deleteMany({ where: { id: { in: projectIds } } });
+        }
+        await prisma.researchWorkspace.deleteMany({ where: { createdBy: { in: fixture.userIds } } });
         await prisma.mailThread.deleteMany({
           where: { createdById: { in: fixture.userIds } },
         });
@@ -473,6 +481,53 @@ databaseDescribe(
       expect(
         (await api(two, `/join/${expired.inviteCode}`, "POST", {})).status,
       ).toBe(404);
+    });
+    it("connects a saved project on approval without duplicate records or bypassing title review", async () => {
+      const w = await workflow();
+      const year = await prisma.academicYear.create({ data: { name: "2066-2067", startDate: new Date("2066-06-01"), endDate: new Date("2067-05-31") } });
+      fixture.academicYearIds.push(year.id);
+      await prisma.researcherProfile.create({ data: { userId: three, academicYearId: year.id, degreeLevel: "UNDERGRADUATE", academicTerm: "Second semester", yearLevel: "4th year", researchStatus: "HAS_PROJECT", tentativeTitle: "Student Attendance System", researchType: "INDIVIDUAL", groupSetup: "INDIVIDUAL" } });
+      const researcherHeaders = { Authorization: `Bearer ${generateToken(three)}`, "X-Advisio-Panel": "researcher", "Content-Type": "application/json" };
+      const savedResponse = await fetch(`${base}/api/research/onboarding`, { headers: researcherHeaders });
+      expect(savedResponse.status).toBe(200);
+      expect((await savedResponse.json()).profile.tentativeTitle).toBe("Student Attendance System");
+      await prisma.academicSelfReport.upsert({ where: { userId: three }, create: { userId: three, yearLevel: "5th year", section: "" }, update: { yearLevel: "5th year", section: "" } });
+      const role = await prisma.role.findUniqueOrThrow({ where: { name: "RESEARCHER" } });
+      await prisma.workflowStage.create({ data: { workflowId: w.id, name: "Title Proposal", sequence: 1, responsibleRoleId: role.id, milestoneType: "TITLE_PROPOSAL" } });
+      expect((await api(owner, `/${w.id}/academic-defaults`, "PATCH", { researchCourse: "Research 2", academicTerm: "Second semester", academicYear: "2066-2067" })).status).toBe(200);
+      const request = await api(three, `/join/${w.inviteCode}`, "POST", {});
+      expect(request.status).toBe(202);
+      expect(await prisma.researchProject.count({ where: { createdBy: three } })).toBe(0);
+      expect((await api(owner, `/access/${request.body.entry.id}/decision`, "POST", { action: "approve" })).status).toBe(200);
+      const project = await prisma.researchProject.findFirstOrThrow({ where: { createdBy: three } });
+      fixture.projectIds.push(project.id);
+      expect(project).toMatchObject({ title: "Student Attendance System", workflowDraft: true, registeredAt: null });
+      const enrollment = await prisma.workflowEnrollment.findUniqueOrThrow({ where: { workflowId_userId: { workflowId: w.id, userId: three } } });
+      expect(enrollment.academicDetails).toMatchObject({ researchCourse: "Research 2", yearLevel: "5th year", section: "" });
+      expect((await api(owner, `/access/${request.body.entry.id}/decision`, "POST", { action: "approve" })).status).toBe(200);
+      expect(await prisma.researchProject.count({ where: { createdBy: three } })).toBe(1);
+      expect((await prisma.researcherProfile.findUniqueOrThrow({ where: { userId: three } })).projectConnectedAt).toBeInstanceOf(Date);
+      const retry = await fetch(`${base}/api/research/onboarding/connect`, { method: "POST", headers: researcherHeaders, body: JSON.stringify({ workflowId: w.id }) });
+      expect(retry.status).toBe(200);
+      expect((await retry.json()).project.id).toBe(project.id);
+      expect(await prisma.researchProject.count({ where: { createdBy: three } })).toBe(1);
+      const response = await fetch(`${base}/api/research`, { headers: { Authorization: `Bearer ${generateToken(three)}`, "X-Advisio-Panel": "researcher" } });
+      expect(response.status).toBe(200);
+      expect((await response.json()).projects.some((p: any) => p.id === project.id && p.title === project.title)).toBe(true);
+    });
+    it("lets the owner request corrections and only the requesting student resubmit", async () => {
+      const w = await workflow();
+      const request = await api(two, `/join/${w.inviteCode}`, "POST", {});
+      const path = `/access/${request.body.entry.id}`;
+      expect((await api(other, `${path}/correction`, "POST", { message: "Update your section" })).status).toBe(403);
+      expect((await api(owner, `${path}/correction`, "POST", { message: "Please check your current year level." })).status).toBe(200);
+      expect((await api(two, "/access/me")).body.entries.find((e: any) => e.id === request.body.entry.id).correctionRequest).toContain("year level");
+      expect(await prisma.workflowEnrollment.count({ where: { workflowId: w.id, userId: two } })).toBe(0);
+      expect((await api(one, `${path}/resubmit`, "POST", {})).status).toBe(404);
+      expect((await api(two, `${path}/resubmit`, "POST", {})).status).toBe(200);
+      expect((await prisma.workflowAccessEntry.findUniqueOrThrow({ where: { id: request.body.entry.id } })).correctionRequest).toBeNull();
+      expect((await api(owner, `${path}/decision`, "POST", { action: "approve" })).status).toBe(200);
+      expect((await api(two, `${path}/resubmit`, "POST", {})).status).toBe(409);
     });
     it("revokes direct invitations and rate-limits reminders", async () => {
       const w = await workflow();

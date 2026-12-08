@@ -27,6 +27,13 @@ export function WorkflowAccessInbox() {
       setBusy(false);
     }
   }
+  async function resubmit(id: string) {
+    setBusy(true); setError("");
+    try {
+      await apiClient.post(`/api/workflows/access/${id}/resubmit`, {});
+      await client.invalidateQueries({ queryKey: ["workflow-access-me"] });
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  }
   if (query.isPending) return null;
   if (query.isError)
     return (
@@ -64,6 +71,10 @@ export function WorkflowAccessInbox() {
                   : "Your request was declined. Contact the professor for an invitation."}
             </p>
           </div>
+          {e.correctionRequest && <div className="w-full space-y-3 rounded-xl border border-amber-300 p-4 text-base">
+            <p><strong>Please update your details:</strong> {e.correctionRequest}</p>
+            <div className="flex flex-wrap items-center gap-4"><Link className="inline-flex min-h-11 items-center font-bold text-[var(--color-primary)]" to="/student/settings">Edit my profile</Link><button disabled={busy} className="min-h-11 rounded-xl bg-[var(--color-primary)] px-4 py-2 font-bold text-white disabled:opacity-50" onClick={() => void resubmit(e.id)}>I’ve updated my details — resubmit</button></div>
+          </div>}
           {e.kind === "INVITATION" ? (
             <Link
               className="font-bold text-[var(--color-primary)]"

@@ -2,10 +2,14 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/hooks/use-auth";
+import { useSavedProject } from "@/components/workflow/SavedProjectSetup";
 export default function JoinWorkflowPage() {
   const { code = "" } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
+  const { user } = useAuth();
+  const saved = useSavedProject(user?.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const query = useQuery({
@@ -61,7 +65,8 @@ export default function JoinWorkflowPage() {
               Professor: {invitation.professor.firstName}{" "}
               {invitation.professor.lastName}
             </p>
-            {invitation.academicDefaults && <p className="text-sm text-[var(--color-text-secondary)]">{[invitation.academicDefaults.researchCourse, invitation.academicDefaults.yearLevel, invitation.academicDefaults.academicTerm, invitation.academicDefaults.academicYear].join(" · ")}</p>}
+            {invitation.academicDefaults && <p className="text-base text-[var(--color-text-secondary)]">{[invitation.academicDefaults.researchCourse, invitation.academicDefaults.academicTerm, invitation.academicDefaults.academicYear].filter(Boolean).join(" · ")}</p>}
+            <div className="space-y-2 rounded-xl bg-[var(--color-surface-muted)] p-4 text-base"><p className="font-semibold">Your saved information will be used</p><p>{saved.data?.profile?.tentativeTitle ? `Project: ${saved.data.profile.tentativeTitle}` : "No project yet? You can join now and add one later."}</p><p className="text-[var(--color-text-secondary)]">The course and semester come from this workflow. You don’t need to enter them again.</p><button className="min-h-11 font-semibold text-[var(--color-primary)]" onClick={() => navigate("/student/settings")}>Review my profile</button></div>
             <p className="text-sm text-[var(--color-text-secondary)]">
               Milestones, tasks, resources, and participants become available
               after your request is approved.
@@ -92,14 +97,14 @@ export default function JoinWorkflowPage() {
               <div className="flex gap-3">
                 <button
                   onClick={() => navigate("/student/tasks")}
-                  className="rounded-lg border px-4 py-2"
+                  className="min-h-11 rounded-xl border px-4 py-3 text-base"
                 >
                   Cancel
                 </button>
                 <button
                   disabled={busy}
                   onClick={() => void request()}
-                  className="rounded-lg bg-[#173f63] px-4 py-2 font-bold text-white disabled:opacity-50"
+                  className="min-h-11 rounded-xl bg-[#173f63] px-5 py-3 text-base font-bold text-white disabled:opacity-50"
                 >
                   {busy ? "Sending request..." : "Request to join"}
                 </button>

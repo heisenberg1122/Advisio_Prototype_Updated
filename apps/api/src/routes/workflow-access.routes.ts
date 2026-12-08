@@ -4,8 +4,9 @@ import { requireAuth } from "../middleware/auth.js";
 import { getCollegeScope } from "../lib/college-scope.js";
 import { randomBytes } from "node:crypto";
 import { emailNotification } from "../services/notification-email.service.js";
-import { academicDetailsSchema, academicApprovalSchema, academicSelfReportSchema } from "@research-management/validations";
-import { lockAcademicProfile, readAcademicDetails, verifyEnrollmentAcademics } from "../services/academic-details.service.js";
+import { workflowAcademicDefaultsSchema, academicApprovalSchema, academicSelfReportSchema } from "@research-management/validations";
+import { lockAcademicProfile, readAcademicDetails, resolveEnrollmentAcademics, verifyEnrollmentAcademics } from "../services/academic-details.service.js";
+import { connectOnboardingProject } from "../services/onboarding-project.service.js";
 const router = Router();
 type User = NonNullable<Request["user"]>;
 const fail = (message: string, statusCode = 403): never => {
@@ -249,6 +250,7 @@ export const requestWorkflow = route(async (req, res) => {
         createdAt: new Date(),
         decidedBy: null,
         decidedAt: null,
+        correctionRequest: null,
       },
     });
     await notify(
@@ -337,7 +339,7 @@ router.get("/:id/academics", route(async (req, res) => {
   res.json({ academicDefaults: w.academicDefaults, enrollments });
 }));
 router.patch("/:id/academic-defaults", route(async (req, res) => {
-  const parsed = academicDetailsSchema.safeParse(req.body);
+  const parsed = workflowAcademicDefaultsSchema.safeParse(req.body);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message || "Check academic defaults.", 400);
   await prisma.$transaction(async (tx) => {
     await lockWorkflowAccess(tx, String(req.params.id));
@@ -390,7 +392,7 @@ router.get(
     const w = await managed(String(req.params.id), req.user!);
     const entries = await prisma.workflowAccessEntry.findMany({
       where: { workflowId: String(req.params.id) },
-      include: { user: { select: { ...person, academicSelfReport: true, researcherProfile: { select: { yearLevel: true } } } } },
+      include: { user: { select: { ...person, academicSelfReport: true, researcherProfile: { select: { yearLevel: true, academicStage: true, tentativeTitle: true, researchStatus: true } }, memberships: { where: { leftAt: null, projectRole: { in: ["LEADER", "MEMBER"] }, research: { status: { not: "ARCHIVED" } } }, select: { research: { select: { title: true } } }, take: 1 } } } },
       orderBy: { createdAt: "desc" },
     });
     res.json({ entries, academicDefaults: w.academicDefaults });
@@ -426,6 +428,37 @@ router.get(
     res.json({ contacts });
   }),
 );
+router.post("/access/:entryId/correction", route(async (req, res) => {
+  const message = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  if (!message || message.length > 1000) return fail("Describe what the student should update (up to 1,000 characters).", 400);
+  await prisma.$transaction(async tx => {
+    const initial = await tx.workflowAccessEntry.findUnique({ where: { id: String(req.params.entryId) } });
+    if (!initial) return fail("Join request not found.", 404);
+    await lockWorkflowAccess(tx, initial.workflowId);
+    const w = await managed(initial.workflowId, req.user!, tx);
+    const entry = await tx.workflowAccessEntry.findUnique({ where: { id: initial.id } });
+    if (entry?.kind !== "REQUEST" || entry.status !== "PENDING") return fail("Only pending join requests can be returned for correction.", 409);
+    await tx.workflowAccessEntry.update({ where: { id: entry.id }, data: { correctionRequest: message } });
+    await notify(tx, entry.userId, "Please update your join request", `${w.name}: ${message}`, entry.id, "/student/dashboard");
+    await audit(tx, req.user!.id, entry.id, "REQUEST_CORRECTION");
+  });
+  res.json({ success: true });
+}));
+router.post("/access/:entryId/resubmit", route(async (req, res) => {
+  await prisma.$transaction(async tx => {
+    const initial = await tx.workflowAccessEntry.findUnique({ where: { id: String(req.params.entryId) } });
+    if (!initial || initial.userId !== req.user!.id) return fail("Join request not found.", 404);
+    await lockWorkflowAccess(tx, initial.workflowId);
+    const entry = await tx.workflowAccessEntry.findUnique({ where: { id: initial.id } });
+    if (entry?.kind !== "REQUEST" || entry.status !== "PENDING" || !entry.correctionRequest) return fail("This request does not need resubmission.", 409);
+    const w = await loadWorkflow(entry.workflowId, tx);
+    await eligible(entry.userId, w, tx);
+    await tx.workflowAccessEntry.update({ where: { id: entry.id }, data: { correctionRequest: null } });
+    await notify(tx, w.createdBy, "Join request updated", `${w.name}: the student updated their details.`, entry.id, `${ownerUrl(w.id)}&accessRequestId=${entry.id}`);
+    await audit(tx, req.user!.id, entry.id, "RESUBMIT_REQUEST");
+  });
+  res.json({ success: true });
+}));
 router.post(
   "/:id/access/invitations",
   route(async (req, res) => {
@@ -459,7 +492,7 @@ router.post(
             if ((await member(tx, id, userId))?.status === "ACTIVE")
               return { userId, status: "Already a member" };
             const key = { workflowId: id, userId, kind: "INVITATION" };
-            const defaults = readAcademicDetails(w.academicDefaults);
+            const defaults = await resolveEnrollmentAcademics(tx, userId, w.academicDefaults);
             const approval = suppliedApproval?.success ? suppliedApproval.data : defaults ? { details: defaults, makeCurrent: false } : null;
             const prior = await tx.workflowAccessEntry.findUnique({
               where: { workflowId_userId_kind: key },
@@ -595,12 +628,13 @@ router.post(
           ? academicApprovalSchema.safeParse(req.body.academicApproval) : null;
         if (supplied && !supplied.success) return fail("Check the approved academic details.", 400);
         const invited = action === "accept" ? academicApprovalSchema.safeParse(current.academicApproval) : null;
-        const defaults = action === "approve" ? readAcademicDetails(w.academicDefaults) : null;
+        const defaults = action === "approve" ? await resolveEnrollmentAcademics(tx, current.userId, w.academicDefaults) : null;
         const approval = supplied?.success ? supplied.data : invited?.success ? invited.data : defaults ? { details: defaults, makeCurrent: false } : null;
         // Reinstating access preserves the earlier verified academic snapshot.
         if (approval && !savedEnrollment.academicVerifiedAt) {
           await verifyEnrollmentAcademics(tx, savedEnrollment, approval.details, action === "approve" ? req.user!.id : current.actorId, approval.makeCurrent);
         }
+        await connectOnboardingProject(tx, current.userId, w.id);
         await tx.workflowAccessEntry.updateMany({
           where: {
             workflowId: w.id,
@@ -617,7 +651,7 @@ router.post(
       }
       const updated = await tx.workflowAccessEntry.update({
         where: { id: current.id },
-        data: { status, decidedAt: new Date(), decidedBy: req.user!.id },
+        data: { status, decidedAt: new Date(), decidedBy: req.user!.id, correctionRequest: null },
       });
       await notify(
         tx,

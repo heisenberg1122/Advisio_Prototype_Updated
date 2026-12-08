@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   academicDetailsAreEffective,
   readAcademicDetails,
+  resolveEnrollmentAcademics,
   verifyEnrollmentAcademics,
 } from "./academic-details.service.js";
 
@@ -25,6 +26,41 @@ function transaction(current: { id: string } | null = null) {
   };
 }
 describe("verified academic enrollment selection", () => {
+  it("combines shared course settings with saved student details without replacing their year or section", async () => {
+    const tx = {
+      academicSelfReport: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ yearLevel: "3rd year", section: "IT3B" }),
+      },
+      researcherProfile: {
+        findUnique: vi.fn().mockResolvedValue({ yearLevel: "4th year" }),
+      },
+    };
+    expect(
+      await resolveEnrollmentAcademics(tx as any, "student", details),
+    ).toMatchObject({
+      researchCourse: "Research 2",
+      yearLevel: "3rd year",
+      section: "IT3B",
+    });
+  });
+  it("supports shared settings without a class year, and an intentionally blank optional section", async () => {
+    const tx = {
+      academicSelfReport: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValue({ yearLevel: "5th year", section: "" }),
+      },
+      researcherProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    };
+    expect(
+      await resolveEnrollmentAcademics(tx as any, "student", {
+        ...details,
+        yearLevel: "",
+      }),
+    ).toMatchObject({ yearLevel: "5th year", section: "" });
+  });
   it("selects the first approved effective enrollment", async () => {
     const tx = transaction();
     const saved = await verifyEnrollmentAcademics(

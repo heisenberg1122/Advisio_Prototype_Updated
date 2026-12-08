@@ -3,6 +3,7 @@ import { removeResearcherMembership, transferResearchLeadership } from "../servi
 import { inviteTeamMember, queueTeamJoined } from "../services/team-email.service.js";
 import { assignResearchMember } from "../services/member-assignment.service.js";
 import { resolveRegistrationWorkflow } from "../services/registration-workflow.service.js";
+import { connectOnboardingProject } from "../services/onboarding-project.service.js";
 import { jsonSafe } from "../lib/json-response.js";
 import { Router, Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
@@ -79,6 +80,44 @@ async function activeResearchMembership(userId: string, exceptResearchId?: strin
     },
   });
 }
+
+// Saved setup remains visible even before the professor approves a workflow.
+router.get("/onboarding", requireAuth, async (req, res) => {
+  if (!req.user!.roles.includes("RESEARCHER")) return void res.status(403).json({ error: "A researcher account is required." });
+  try {
+    const profile = await prisma.researcherProfile.findUnique({ where: { userId: req.user!.id }, select: {
+      tentativeTitle: true, projectConnectedAt: true, researchStatus: true, researchType: true, groupSetup: true, invitationCode: true,
+    } });
+    res.json({ profile });
+  } catch { res.status(500).json({ error: "Your saved project details could not be loaded. Please try again." }); }
+});
+router.post("/onboarding/connect", requireAuth, requirePermission(Permissions.RESEARCH_CREATE), async (req, res) => {
+  if (!req.user!.roles.includes("RESEARCHER")) return void res.status(403).json({ error: "A researcher account is required." });
+  if (typeof req.body.workflowId !== "string") return void res.status(400).json({ error: "Choose a joined workflow." });
+  try {
+    const project = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`workflow-access:${req.body.workflowId}`}))`;
+      return connectOnboardingProject(tx, req.user!.id, req.body.workflowId);
+    });
+    if (!project) return void res.status(409).json({ error: "Your saved project cannot be connected yet. Check your workflow approval and group membership." });
+    res.json({ project });
+  } catch { res.status(500).json({ error: "Your saved project could not be connected. Your details are still saved; please try again." }); }
+});
+router.patch("/onboarding", requireAuth, async (req, res) => {
+  if (!req.user!.roles.includes("RESEARCHER")) return void res.status(403).json({ error: "A researcher account is required." });
+  const title = typeof req.body.tentativeTitle === "string" ? req.body.tentativeTitle.trim() : "";
+  if (title.length < 3 || title.length > 300 || !["INDIVIDUAL", "GROUP"].includes(req.body.researchType))
+    return void res.status(400).json({ error: "Enter a title of 3–300 characters and choose an individual or group project." });
+  try {
+    const profile = await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`onboarding-project:${req.user!.id}`}))`;
+      const saved = await tx.researcherProfile.findUnique({ where: { userId: req.user!.id } });
+      if (!saved || saved.researchStatus !== "HAS_PROJECT" || saved.projectConnectedAt) throw Object.assign(new Error("Update your existing project from My Project."), { statusCode: 409 });
+      return tx.researcherProfile.update({ where: { userId: req.user!.id }, data: { tentativeTitle: title, researchType: req.body.researchType } });
+    });
+    res.json({ profile });
+  } catch (e: any) { res.status(e.statusCode || 500).json({ error: e.statusCode ? e.message : "Your saved project could not be updated. Please try again." }); }
+});
 
 // GET /api/research
 router.get("/", requireAuth, async (req: Request, res: Response) => {
@@ -357,6 +396,17 @@ router.post(
 
       // Create project in a transaction
       const project = await prisma.$transaction(async (tx) => {
+        if (selectedWorkflow) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`workflow-access:${selectedWorkflow.id}`}))`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`onboarding-project:${req.user!.id}`}))`;
+        // Registration can race an approval that connects the saved project.
+        // Recheck under the same locks before writing any second project.
+        const concurrent = await tx.researchProject.findFirst({ where: {
+          academicYearId, status: { not: "ARCHIVED" },
+          ...(selectedWorkflow && { workflowInstance: { is: { workflowId: selectedWorkflow.id } } }),
+          members: { some: { userId: req.user!.id, leftAt: null, projectRole: { in: ["LEADER", "MEMBER"] } } },
+        } });
+        if (concurrent && concurrent.id !== existingProject?.id)
+          throw Object.assign(new Error("Your project has already been saved. Refresh to continue with it."), { statusCode: 409 });
         if (existingProject?.workflowDraft) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${existingProject.id}))`;
           const draft = await tx.researchProject.findUnique({ where: { id: existingProject.id } });
