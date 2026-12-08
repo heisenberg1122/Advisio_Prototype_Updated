@@ -120,13 +120,10 @@ jobs:
           node-version: 22.x
           cache: "npm"
 
-      - name: Install Monorepo Dependencies
-        run: |
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
-          FFMPEG_BIN="$(command -v ffmpeg)" npm ci
+      - name: Install Database Test Dependencies
+        # Database tests use workspace dependencies, including the QR decoder
+        # declared by web. Root-only video tooling is not part of this job.
+        run: npm ci --workspaces --include-workspace-root=false
 
       - name: Build Required Internal Packages
         run: |
